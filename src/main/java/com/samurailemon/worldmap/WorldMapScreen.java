@@ -12,6 +12,7 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
+import net.minecraft.world.level.levelgen.Heightmap;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.lwjgl.glfw.GLFW;
@@ -56,6 +57,11 @@ public class WorldMapScreen extends Screen {
 	}
 
 	@Override
+	public void removed() {
+		MapCache.INSTANCE.close();
+	}
+
+	@Override
 	public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
 		// Opaque, and no blur: the map covers the whole screen.
 		g.fill(0, 0, width, height, BACKGROUND);
@@ -69,7 +75,8 @@ public class WorldMapScreen extends Screen {
 		Matrix4f view = viewMatrix();
 		g.flush();
 		drawTerrain(view);
-		drawPlayer(g, view, partialTick);
+		// Screens get the frame time, not the partial tick, as partialTick; ask the timer instead.
+		drawPlayer(g, view, minecraft.getTimer().getGameTimeDeltaPartialTick(true));
 
 		g.drawCenteredString(font, title, width / 2, 10, 0xFFFFFF);
 		int pending = MapCache.INSTANCE.pending();
@@ -146,10 +153,14 @@ public class WorldMapScreen extends Screen {
 	private void drawPlayer(GuiGraphics g, Matrix4f view, float partialTick) {
 		LocalPlayer player = minecraft.player;
 		if (player == null) return;
-		Vector3f at = view.transformPosition(new Vector3f(
-				(float) (Mth.lerp(partialTick, player.xo, player.getX()) - centerX),
-				(float) (Mth.lerp(partialTick, player.yo, player.getY()) - centerY),
-				(float) (Mth.lerp(partialTick, player.zo, player.getZ()) - centerZ)));
+		double x = Mth.lerp(partialTick, player.xo, player.getX());
+		double y = Mth.lerp(partialTick, player.yo, player.getY());
+		double z = Mth.lerp(partialTick, player.zo, player.getZ());
+		// Pin the column the player is over, not the air: when flying or falling, drop to the surface
+		// below. Under trees or underground the surface is above the player, so keep their feet.
+		int surface = minecraft.level.getHeight(Heightmap.Types.MOTION_BLOCKING, Mth.floor(x), Mth.floor(z));
+		y = Math.min(y, surface);
+		Vector3f at = view.transformPosition(new Vector3f((float) (x - centerX), (float) (y - centerY), (float) (z - centerZ)));
 		float px = at.x, py = at.y;
 
 		Matrix4f pose = g.pose().last().pose();

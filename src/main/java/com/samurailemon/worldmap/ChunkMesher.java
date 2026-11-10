@@ -8,7 +8,6 @@ import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.color.block.BlockColors;
-import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.BiomeColors;
 import net.minecraft.client.renderer.ItemBlockRenderTypes;
 import net.minecraft.client.renderer.RenderType;
@@ -20,15 +19,15 @@ import net.minecraft.world.level.block.BushBlock;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Arrays;
+
 /**
- * Turns a chunk's visible surface into a {@link ChunkMesh} of simple textured boxes: one box per
+ * Turns a {@link ChunkSnapshot} into a {@link ChunkMesh} of simple textured boxes: one box per
  * block (its outline's bounding box), textured with a {@link MiniAtlas} tile of the block's
  * sprite and tinted by biome.
  *
@@ -36,14 +35,13 @@ import org.jetbrains.annotations.Nullable;
  * <ul>
  * <li>faces are shaded by direction, like vanilla (top brightest, east/west darkest);</li>
  * <li>top faces get corner ambient occlusion, which outlines terraces and tree canopies;</li>
+ * <li>blocks sunk below the ground around them (pits, ravines, cave mouths, deep sea floors) darken with depth;</li>
  * <li>each block's brightness is nudged by a positional hash, so repeated tiles don't read as a grid;</li>
  * <li>plants (grass, ferns, flowers, saplings) are a cross of two quads; water is one flat translucent surface.</li>
  * </ul>
  * Bottom faces are never emitted: the camera always looks down.
  */
 final class ChunkMesher implements AutoCloseable {
-	/** Deepest a column is walked below its top block (a deep ocean, a ravine wall). */
-	private static final int MAX_DEPTH = 96;
 	private static final float WATER_SURFACE = 0.875f;
 	private static final int WATER_ALPHA = 210;
 	/** Brightness of a top-face corner with 0..3 occluding blocks around it. */
@@ -51,42 +49,51 @@ final class ChunkMesher implements AutoCloseable {
 	private static final float SHADE_NS = 0.8f, SHADE_EW = 0.64f, SHADE_PLANT = 0.9f;
 	/** How far a plant's cross sits in from the block's corners, like vanilla's. */
 	private static final float PLANT_INSET = 0.15f;
+	/** How far, in blocks, each direction is searched for the ground that encloses a column. */
+	private static final int ENCLOSURE_RANGE = 8;
+	/** Depth darkening: free for the first blocks below the surroundings, then this much per block, down to a floor. */
+	private static final int DEPTH_FREE = 2;
+	private static final float DEPTH_STEP = 0.045f, DEPTH_MIN = 0.25f;
+	/** Columns covered by {@link #grounds}: the chunk plus the search range and one more for neighbors' faces. */
+	private static final int GROUND_MARGIN = ENCLOSURE_RANGE + 1, GROUND_SPAN = 16 + 2 * GROUND_MARGIN;
 
 	private final ByteBufferBuilder opaqueBytes = new ByteBufferBuilder(1 << 18);
 	private final ByteBufferBuilder translucentBytes = new ByteBufferBuilder(1 << 16);
 	private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
 	private final BlockPos.MutableBlockPos probe = new BlockPos.MutableBlockPos();
+	private final int[] grounds = new int[GROUND_SPAN * GROUND_SPAN];
+	/** Surrounding ground level of the chunk's columns and the ring just outside it, indexed (lz + 1) * 18 + lx + 1. */
+	private final int[] surroundings = new int[18 * 18];
+	private final int[] directionHighs = new int[4];
 
-	private ClientLevel level;
-	private LevelChunk chunk;
+	/** The remembered world, standing in for the level; neighbors' blocks and biomes come from it too. */
+	private MapView level;
+	private ChunkSnapshot chunk;
 	private BlockColors blockColors;
 	private int baseX, baseZ;
 	/** The block being drawn, chunk-local; UVs are taken relative to it. */
 	private int bx, by, bz;
 
-	/** Must run on the render thread: it uploads to the GPU. */
-	ChunkMesh mesh(ClientLevel level, LevelChunk chunk) {
-		this.level = level;
+	/** Meshes the blocks of each column's run in {@code chunk}. Must run on the render thread: it uploads to the GPU. */
+	ChunkMesh mesh(MapView view, ChunkSnapshot chunk) {
+		this.level = view;
 		this.chunk = chunk;
+		view.invalidate();
 		blockColors = Minecraft.getInstance().getBlockColors();
-		baseX = chunk.getPos().getMinBlockX();
-		baseZ = chunk.getPos().getMinBlockZ();
+		baseX = chunk.chunkX * 16;
+		baseZ = chunk.chunkZ * 16;
 		BufferBuilder opaque = new BufferBuilder(opaqueBytes, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
 		BufferBuilder translucent = new BufferBuilder(translucentBytes, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+		computeSurroundings();
 
-		int levelMinY = level.getMinBuildHeight();
 		int minY = Integer.MAX_VALUE, maxY = Integer.MIN_VALUE;
 
 		for (int lz = 0; lz < 16; lz++) {
 			for (int lx = 0; lx < 16; lx++) {
-				int top = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, lx, lz);
-				int bottom = Math.max(levelMinY, top - MAX_DEPTH);
-				// Walk down from the top block until reaching a solid block walled in on all sides;
-				// below that the column can't be seen. This keeps tree trunks, cliff faces and sea floors.
-				for (int y = top; y >= bottom; y--) {
-					pos.set(baseX + lx, y, baseZ + lz);
-					BlockState state = chunk.getBlockState(pos);
+				for (int y = chunk.top(lx, lz); y >= chunk.bottom(lx, lz); y--) {
+					BlockState state = chunk.state(lx, y, lz);
 					if (state.isAir()) continue;
+					pos.set(baseX + lx, y, baseZ + lz);
 					bx = lx;
 					by = y;
 					bz = lz;
@@ -99,14 +106,13 @@ final class ChunkMesher implements AutoCloseable {
 						minY = Math.min(minY, y);
 						maxY = Math.max(maxY, y);
 					}
-					if (state.isSolidRender(level, pos) && buried(pos)) break;
 				}
 			}
 		}
 
 		this.level = null;
 		this.chunk = null;
-		return new ChunkMesh(chunk.getPos().x, chunk.getPos().z, minY, maxY + 1, upload(opaque.build()), upload(translucent.build()));
+		return new ChunkMesh(chunk.chunkX, chunk.chunkZ, minY, maxY + 1, upload(opaque.build()), upload(translucent.build()));
 	}
 
 	/** Draws the block at {@link #pos}: plants as a cross, everything else as its outline's bounding box. */
@@ -115,7 +121,7 @@ final class ChunkMesher implements AutoCloseable {
 		if (state.getBlock() instanceof BushBlock) {
 			entry = BlockPalette.get(state);
 			int color = tint(entry.color(), entry.topTint(), state);
-			cross(opaque, entry.topSlot(), color, noise() * SHADE_PLANT);
+			cross(opaque, entry.topSlot(), color, noise() * SHADE_PLANT * depthShade(0, 0));
 			return true;
 		}
 		if (state.canBeReplaced() && !(state.getBlock() instanceof SnowLayerBlock)) return false; // water, vines
@@ -158,7 +164,8 @@ final class ChunkMesher implements AutoCloseable {
 		int alpha = water ? WATER_ALPHA : 255;
 
 		float x0 = bx, z0 = bz, x1 = bx + 1, z1 = bz + 1, y1 = by + (covered ? 1 : WATER_SURFACE);
-		if (!covered) top(out, x0, y1, z0, x1, z1, slot, color, 1f, 1f, 1f, 1f, alpha);
+		float shade = depthShade(0, 0);
+		if (!covered) top(out, x0, y1, z0, x1, z1, slot, color, shade, shade, shade, shade, alpha);
 		for (Direction dir : Direction.Plane.HORIZONTAL) {
 			BlockState next = level.getBlockState(probe.setWithOffset(pos, dir));
 			if (!next.getFluidState().isEmpty() || next.isSolidRender(level, probe)) continue;
@@ -181,7 +188,8 @@ final class ChunkMesher implements AutoCloseable {
 				a11 = cornerAo(1, 1);
 				a10 = cornerAo(1, -1);
 			}
-			top(out, x0, y1, z0, x1, z1, topSlot, top, noise * a00, noise * a01, noise * a11, noise * a10, alpha);
+			float s = noise * depthShade(0, 0);
+			top(out, x0, y1, z0, x1, z1, topSlot, top, s * a00, s * a01, s * a11, s * a10, alpha);
 		}
 		for (Direction dir : Direction.Plane.HORIZONTAL) {
 			if (cull && occludes(dir)) continue;
@@ -200,7 +208,8 @@ final class ChunkMesher implements AutoCloseable {
 
 	private void sideFace(BufferBuilder out, Direction dir, float x0, float y0, float z0, float x1, float y1, float z1, int slot,
 			int rgb, float noise, int alpha) {
-		float s = noise * (dir.getAxis() == Direction.Axis.Z ? SHADE_NS : SHADE_EW);
+		// A wall is as dark as the space it faces: a ravine's walls darken, an open cliff's don't.
+		float s = noise * (dir.getAxis() == Direction.Axis.Z ? SHADE_NS : SHADE_EW) * depthShade(dir.getStepX(), dir.getStepZ());
 		// Texture top at the block's top, so a slab shows the lower part of its side texture.
 		float v0 = 1 - (y1 - by), v1 = 1 - (y0 - by);
 		switch (dir) {
@@ -233,6 +242,52 @@ final class ChunkMesher implements AutoCloseable {
 		out.addVertex(x, y, z).setUv(MiniAtlas.u(slot, u), MiniAtlas.v(slot, v)).setColor(shade(rgb, shade, alpha));
 	}
 
+	/**
+	 * Works out, for each column of the chunk and the ring around it, the ground level that
+	 * surrounds it: its own ground, or higher if it's enclosed. Enclosed means high ground on at
+	 * least two sides within {@link #ENCLOSURE_RANGE}: the second-highest of the highest grounds
+	 * found looking each way. A pit or ravine is enclosed; the foot of a one-sided cliff isn't.
+	 */
+	private void computeSurroundings() {
+		for (int gz = 0; gz < GROUND_SPAN; gz++) {
+			for (int gx = 0; gx < GROUND_SPAN; gx++) {
+				int x = baseX - GROUND_MARGIN + gx, z = baseZ - GROUND_MARGIN + gz;
+				grounds[gz * GROUND_SPAN + gx] = level.ground(x, z);
+			}
+		}
+		for (int lz = -1; lz <= 16; lz++) {
+			for (int lx = -1; lx <= 16; lx++) {
+				int gx = lx + GROUND_MARGIN, gz = lz + GROUND_MARGIN;
+				int own = grounds[gz * GROUND_SPAN + gx];
+				int found = 0;
+				for (Direction dir : Direction.Plane.HORIZONTAL) {
+					int high = ChunkSnapshot.NO_GROUND;
+					for (int step = 1; step <= ENCLOSURE_RANGE; step++) {
+						high = Math.max(high, grounds[(gz + dir.getStepZ() * step) * GROUND_SPAN + gx + dir.getStepX() * step]);
+					}
+					if (high != ChunkSnapshot.NO_GROUND) directionHighs[found++] = high;
+				}
+				int enclosing = ChunkSnapshot.NO_GROUND;
+				if (found >= 2) {
+					Arrays.sort(directionHighs, 0, found);
+					enclosing = directionHighs[found - 2];
+				}
+				surroundings[(lz + 1) * 18 + lx + 1] = own == ChunkSnapshot.NO_GROUND ? ChunkSnapshot.NO_GROUND : Math.max(own, enclosing);
+			}
+		}
+	}
+
+	/**
+	 * Brightness for the current block, judged against the surroundings of the column at offset
+	 * (dx, dz) from it: darker the further it sits below them, as if the light didn't reach.
+	 */
+	private float depthShade(int dx, int dz) {
+		int surface = surroundings[(bz + dz + 1) * 18 + bx + dx + 1];
+		if (surface == ChunkSnapshot.NO_GROUND) return 1;
+		int depth = surface - by - DEPTH_FREE;
+		return depth <= 0 ? 1 : Math.max(DEPTH_MIN, 1 - depth * DEPTH_STEP);
+	}
+
 	/** Brightness of the top-face corner toward (dx, dz), from the three blocks above and around it. */
 	private float cornerAo(int dx, int dz) {
 		boolean a = occluderAt(dx, 1, 0), b = occluderAt(0, 1, dz);
@@ -248,18 +303,8 @@ final class ChunkMesher implements AutoCloseable {
 	private boolean occluderAt(int dx, int dy, int dz) {
 		probe.set(pos.getX() + dx, pos.getY() + dy, pos.getZ() + dz);
 		int lx = probe.getX() - baseX, lz = probe.getZ() - baseZ;
-		BlockState state = lx >= 0 && lx < 16 && lz >= 0 && lz < 16 ? chunk.getBlockState(probe) : level.getBlockState(probe);
+		BlockState state = lx >= 0 && lx < 16 && lz >= 0 && lz < 16 ? chunk.state(lx, probe.getY(), lz) : level.getBlockState(probe);
 		return state.isSolidRender(level, probe) || state.getBlock() instanceof LeavesBlock;
-	}
-
-	/** True if all four horizontal neighbors are solid; a neighbor in an unloaded chunk counts as solid. */
-	private boolean buried(BlockPos at) {
-		for (Direction dir : Direction.Plane.HORIZONTAL) {
-			probe.setWithOffset(at, dir);
-			if (!level.hasChunk(probe.getX() >> 4, probe.getZ() >> 4)) continue;
-			if (!level.getBlockState(probe).isSolidRender(level, probe)) return false;
-		}
-		return true;
 	}
 
 	/** {@code rgb} times the block's biome tint for {@code tintIndex} (none if negative). */
