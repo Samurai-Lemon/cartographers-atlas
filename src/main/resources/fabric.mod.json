@@ -1,0 +1,20 @@
+{
+	"schemaVersion": 1,
+	"id": "worldmap",
+	"version": "${version}",
+	"name": "World Map",
+	"description": "A full-screen map of the world you've explored, drawn as an isometric 3D model.",
+	"authors": ["Samurai-Lemon"],
+	"license": "MIT",
+	"environment": "client",
+	"accessWidener": "worldmap.accesswidener",
+	"entrypoints": {
+		"client": ["com.samurailemon.worldmap.WorldMap"]
+	},
+	"depends": {
+		"fabricloader": ">=0.16.0",
+		"minecraft": "1.21.1",
+		"java": ">=21",
+		"fabric-api": "*"
+	}
+}
