@@ -14,7 +14,8 @@ import org.joml.Matrix4f;
 /**
  * A compass across the top of the screen while playing (see {@link Settings#compassMode}): the
  * directions ahead scroll past as the player turns, with ticks every 15 degrees and the eight compass
- * points. With a recovery compass, the last death shows on it too.
+ * points. Waypoints show on it too if {@link Settings#waypointDisplay} says so, and with a recovery
+ * compass the last death.
  */
 final class CompassHud {
 	/** Degrees shown either side of the heading, and pixels per degree. */
@@ -31,6 +32,8 @@ final class CompassHud {
 	private static final net.minecraft.resources.ResourceLocation DEATH_X =
 			net.minecraft.resources.ResourceLocation.withDefaultNamespace("textures/map/decorations/red_x.png");
 	private static final int DEATH_SIZE = 8;
+	/** A waypoint's banner on the strip: its pixels one to one. */
+	private static final int BANNER_SIZE = 8;
 
 	private CompassHud() {}
 
@@ -69,14 +72,74 @@ final class CompassHud {
 			g.drawString(font, label, Math.round(x - font.width(label) / 2f), LABEL_Y, alpha << 24 | (bearing == 0 ? 0xFF5544 : 0xFFFFFF));
 		}
 
+		if (Settings.INSTANCE.waypointDisplay.onCompass()) drawWaypoints(g, player, heading, middle, delta);
 		if (player.getInventory().contains(stack -> stack.is(Items.RECOVERY_COMPASS))) drawLastDeath(g, player, heading, middle, delta);
+	}
+
+	/** Where something at {@code offset} degrees from the heading goes on the strip: there, or just past the nearer end when behind. */
+	private static int stripX(float offset, int middle) {
+		if (Math.abs(offset) > HALF_SPAN) return Math.round(middle + Math.signum(offset) * (HALF_SPAN * PIXELS_PER_DEGREE + 6));
+		return Math.round(middle + offset * PIXELS_PER_DEGREE);
+	}
+
+	/**
+	 * Each shown waypoint (with {@link Settings.WaypointDisplay#onCompass}) at its direction on the
+	 * strip, as its map marker: the banner in its color, or the red X for a death. Behind ones wait
+	 * at the nearer end, the way to turn. The one most nearly faced shows its name and distance.
+	 */
+	private static void drawWaypoints(GuiGraphics g, LocalPlayer player, float heading, int middle, DeltaTracker delta) {
+		if (Waypoints.INSTANCE.all().isEmpty()) return;
+		float partial = delta.getGameTimeDeltaPartialTick(true);
+		double px = Mth.lerp(partial, player.xo, player.getX()), pz = Mth.lerp(partial, player.zo, player.getZ());
+		int y = TICK_TOP + 10;
+		// With waypoints in the world too, the strip shows only the far ones; the near ones float in the world instead.
+		boolean alsoInWorld = Settings.INSTANCE.waypointDisplay.inWorld();
+		var eye = player.getEyePosition(partial);
+		Waypoints.Waypoint faced = null;
+		float facedOffset = FACING_DEGREES;
+		int facedX = 0;
+		double facedDistance = 0;
+		for (Waypoints.Waypoint waypoint : Waypoints.INSTANCE.all()) {
+			if (waypoint.hidden) continue;
+			double dx = waypoint.x + 0.5 - px, dz = waypoint.z + 0.5 - pz;
+			double distance = Math.sqrt(dx * dx + dz * dz);
+			if (distance < 1) continue; // standing on it: no direction to show
+			if (alsoInWorld && eye.distanceTo(new net.minecraft.world.phys.Vec3(waypoint.x + 0.5, waypoint.y + WaypointLabels.LIFT, waypoint.z + 0.5))
+					<= WaypointLabels.COMPASS_HANDOFF) {
+				continue; // measured as the world measures it, so it's in exactly one of the two
+			}
+			float offset = Mth.wrapDegrees((float) Math.toDegrees(Math.atan2(dx, -dz)) - heading);
+			int x = stripX(offset, middle);
+			if (waypoint.death) {
+				int s = WorldMapScreen.DEATH_PIXELS;
+				g.blit(WorldMapScreen.DEATH_MARKER, x - s / 2, y - s / 2, s, s, 0, 0, s, s, s, s);
+			} else {
+				// As on the map: the banner, its cloth the waypoint's color.
+				int rgb = WorldMapScreen.markerColor(waypoint.color);
+				float cloth = BannerMarker.CLOTH;
+				g.setColor((rgb >> 16 & 0xFF) / 255f / cloth, (rgb >> 8 & 0xFF) / 255f / cloth, (rgb & 0xFF) / 255f / cloth, 1);
+				g.blit(BannerMarker.texture(), x - BANNER_SIZE / 2, y - BANNER_SIZE / 2, BANNER_SIZE, BANNER_SIZE, 0, 0, 8, 8, 8, 8);
+				g.setColor(1, 1, 1, 1);
+			}
+			if (Math.abs(offset) < facedOffset) {
+				faced = waypoint;
+				facedOffset = Math.abs(offset);
+				facedX = x;
+				facedDistance = distance;
+			}
+		}
+		if (faced != null) {
+			Font font = Minecraft.getInstance().font;
+			String label = faced.name + " · " + (int) facedDistance + "m";
+			g.drawString(font, label, facedX - font.width(label) / 2, y + BANNER_SIZE / 2 + 2, 0xFF000000 | faced.color);
+		}
 	}
 
 	/**
 	 * Whether the strip shows, by {@link Settings#compassMode}: never, always, or only while the
 	 * player carries a compass or a recovery compass, as a vanilla compass needs holding to be read.
 	 */
-	private static boolean shown(LocalPlayer player) {
+	static boolean shown(LocalPlayer player) {
 		return switch (Settings.INSTANCE.compassMode) {
 			case OFF -> false;
 			case ALWAYS -> true;

@@ -21,6 +21,8 @@ import org.lwjgl.glfw.GLFW;
 public class WorldMap implements ClientModInitializer {
 	static final KeyMapping OPEN = new KeyMapping("key.cartographers_atlas.open", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_M,
 			"key.categories.cartographers_atlas");
+	static final KeyMapping WAYPOINTS = new KeyMapping("key.cartographers_atlas.waypoints", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_N,
+			"key.categories.cartographers_atlas");
 	static final KeyMapping ADD_WAYPOINT = new KeyMapping("key.cartographers_atlas.waypoint", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_B,
 			"key.categories.cartographers_atlas");
 	/** Whether the player was dead last tick, to drop a death waypoint once per death. */
@@ -30,6 +32,7 @@ public class WorldMap implements ClientModInitializer {
 	public void onInitializeClient() {
 		KeyBindingHelper.registerKeyBinding(OPEN);
 		KeyBindingHelper.registerKeyBinding(ADD_WAYPOINT);
+		KeyBindingHelper.registerKeyBinding(WAYPOINTS);
 		WorldRenderEvents.LAST.register(WaypointLabels::render);
 		HudRenderCallback.EVENT.register(CompassHud::render);
 		BannerWaypoints.register();
@@ -40,6 +43,9 @@ public class WorldMap implements ClientModInitializer {
 			MapCache.INSTANCE.tick(client);
 			while (OPEN.consumeClick()) {
 				if (client.screen == null && client.level != null) client.setScreen(new WorldMapScreen());
+			}
+			while (WAYPOINTS.consumeClick()) {
+				if (client.screen == null && client.level != null && Waypoints.INSTANCE.attached()) client.setScreen(new WaypointListScreen(null));
 			}
 			while (ADD_WAYPOINT.consumeClick()) {
 				if (client.screen == null && client.player != null && Waypoints.INSTANCE.attached()) {

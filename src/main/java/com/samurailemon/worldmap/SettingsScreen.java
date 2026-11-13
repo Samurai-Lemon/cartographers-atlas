@@ -47,7 +47,16 @@ final class SettingsScreen extends Screen {
 					settings.save();
 				}));
 		rows++;
-		toggle("waypointLabels", settings.waypointLabels, on -> settings.waypointLabels = on);
+		addRenderableWidget(CycleButton.<Settings.WaypointDisplay>builder(where -> Component.translatable(
+						"cartographers_atlas.settings.waypointDisplay." + where.name().toLowerCase(java.util.Locale.ROOT)))
+				.withValues(Settings.WaypointDisplay.values())
+				.withInitialValue(settings.waypointDisplay)
+				.withTooltip(where -> Tooltip.create(Component.translatable("cartographers_atlas.settings.waypointDisplay.tooltip")))
+				.create(panelX + MARGIN, rowY(), INNER, 20, Component.translatable("cartographers_atlas.settings.waypointDisplay"), (button, where) -> {
+					settings.waypointDisplay = where;
+					settings.save();
+				}));
+		rows++;
 		toggle("deathWaypoints", settings.deathWaypoints, on -> settings.deathWaypoints = on);
 		// Auto or Off rather than On or Off: on, it still only switches when underground.
 		addRenderableWidget(CycleButton.<Boolean>builder(on -> on ? Component.translatable("cartographers_atlas.settings.caveMode.auto") : CommonComponents.OPTION_OFF)

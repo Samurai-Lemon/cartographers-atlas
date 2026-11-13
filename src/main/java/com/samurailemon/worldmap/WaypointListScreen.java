@@ -40,13 +40,14 @@ final class WaypointListScreen extends Screen {
 	/** Secondary text (position, distance), lighter than the panel's own text. */
 	private static final int DETAIL = 0xFF6B6B6B;
 
-	private final WorldMapScreen map;
+	/** The map this was opened over, or null when opened while playing (its key). */
+	@Nullable private final WorldMapScreen map;
 	private int panelX, panelY;
 	/** The page shown, and the waypoint picked; both kept while editing one. */
 	private int page;
 	@Nullable private Waypoints.Waypoint selected;
 
-	WaypointListScreen(WorldMapScreen map) {
+	WaypointListScreen(@Nullable WorldMapScreen map) {
 		super(Component.translatable("cartographers_atlas.waypoints.title"));
 		this.map = map;
 	}
@@ -95,8 +96,15 @@ final class WaypointListScreen extends Screen {
 		int actionWidth = (INNER - 4 * GAP) / 5;
 		Button show = Button.builder(Component.translatable("cartographers_atlas.waypoints.show"), b -> {
 			if (selected == null) return;
-			map.centerOn(selected.x + 0.5, selected.y, selected.z + 0.5);
-			onClose();
+			if (map != null) {
+				map.centerOn(selected.x + 0.5, selected.y, selected.z + 0.5);
+				onClose();
+			} else {
+				// Opened while playing: open the map on it.
+				WorldMapScreen opened = new WorldMapScreen();
+				minecraft.setScreen(opened);
+				opened.centerOn(selected.x + 0.5, selected.y, selected.z + 0.5);
+			}
 		}).bounds(left, panelY + ACTION_ROW, actionWidth, 20).build();
 		Button visibility = Button.builder(visibilityLabel(), b -> {
 			if (selected == null) return;
@@ -143,9 +151,14 @@ final class WaypointListScreen extends Screen {
 
 	@Override
 	public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-		// The map alone (it keeps drawing), dimmed like the game's menus dim the world.
-		map.renderBackdrop(g, partialTick);
-		g.fill(0, 0, width, height, 0x90101010);
+		// The map alone (it keeps drawing), dimmed like the game's menus dim the world; or, opened while
+		// playing, the world itself, as any menu shows it.
+		if (map != null) {
+			map.renderBackdrop(g, partialTick);
+			g.fill(0, 0, width, height, 0x90101010);
+		} else {
+			super.renderBackground(g, mouseX, mouseY, partialTick);
+		}
 		BlankPanel.draw(g, panelX, panelY, PANEL_WIDTH, PANEL_HEIGHT);
 		g.drawString(font, title, (width - font.width(title)) / 2, panelY + TITLE_ROW, BlankPanel.TEXT_COLOR, false);
 
@@ -181,6 +194,16 @@ final class WaypointListScreen extends Screen {
 	@Override
 	public void onClose() {
 		minecraft.setScreen(map);
+	}
+
+	@Override
+	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+		// Its key closes it again.
+		if (WorldMap.WAYPOINTS.matches(keyCode, scanCode)) {
+			onClose();
+			return true;
+		}
+		return super.keyPressed(keyCode, scanCode, modifiers);
 	}
 
 	@Override

@@ -37,7 +37,7 @@ import java.util.List;
  * screen space, scrolling zooms about the cursor. Hovering
  * a block highlights it and shows its name, coordinates and biome. Waypoints show as map banners:
  * click one to teleport there (creative or cheats), right-click one to edit it or the ground to
- * add one; W (or the button) lists them. F3 shows a
+ * add one; the Open Waypoints key (N) or the button lists them. F3 shows a
  * line of stats.
  */
 public class WorldMapScreen extends Screen {
@@ -51,17 +51,25 @@ public class WorldMapScreen extends Screen {
 	private static final net.minecraft.resources.ResourceLocation PLAYER_ARROW =
 			net.minecraft.resources.ResourceLocation.withDefaultNamespace("textures/map/decorations/player.png");
 	private static final int PLAYER_SIZE = 16;
+	/** The map's buttons: height, space either side of their words, and distance from the screen's edge. */
+	private static final int BUTTON_HEIGHT = 16, BUTTON_PADDING = 8, BUTTON_MARGIN = 6;
+	/** The settings button's gear: the mod's own sprite, drawn in the style of the game's button icons. */
+	private static final net.minecraft.resources.ResourceLocation SETTINGS_ICON =
+			net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("cartographers_atlas", "settings");
+	private static final int SETTINGS_ICON_SIZE = 11;
 	/** Other players: their skin's face, at twice its pixels, as big as this player's arrow. */
 	private static final int OTHER_PLAYER_SIZE = 16;
 
 	/**
-	 * Waypoint markers, from the game's own maps: the white banner tinted with the waypoint's
-	 * color, its frame a darker shade of it ({@link BannerMarker}), and the treasure-map X for
-	 * deaths. Both are 8×8, drawn at twice that, three times when hovered.
+	 * Waypoint markers: the game's own white banner map marker tinted with the waypoint's color, its
+	 * frame a darker shade of it ({@link BannerMarker}); and for deaths the mod's own small red X,
+	 * outlined in a darker red to match. Drawn at twice their pixels, three times when hovered.
 	 */
-	private static final net.minecraft.resources.ResourceLocation DEATH_X =
-			net.minecraft.resources.ResourceLocation.withDefaultNamespace("textures/map/decorations/red_x.png");
-	private static final int MARKER_SIZE = 16, MARKER_SIZE_HOVERED = 24;
+	private static final int MARKER_SCALE = 2, MARKER_SCALE_HOVERED = 3, BANNER_PIXELS = 8;
+	static final net.minecraft.resources.ResourceLocation DEATH_MARKER =
+			net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("cartographers_atlas", "textures/map/death_marker.png");
+	static final int DEATH_PIXELS = 7;
+	private static final int MARKER_SIZE = BANNER_PIXELS * MARKER_SCALE;
 	/** A marker's color is lifted until its brightest channel is at least this, so black cloth stands apart from the outline. */
 	private static final int MARKER_MIN_BRIGHTNESS = 0x48;
 	/** How near the cursor must be to a marker's middle to pick it. */
@@ -117,10 +125,21 @@ public class WorldMapScreen extends Screen {
 			// Never farther out than detail reaches (the window may have grown since).
 			scale = Math.max(scale, Math.min(minScale(), MAX_SCALE));
 		}
-		addRenderableWidget(Button.builder(Component.translatable("cartographers_atlas.waypoints.button"), b -> openWaypoints())
-				.bounds(width - 86, 6, 80, 20).build());
-		addRenderableWidget(Button.builder(Component.translatable("cartographers_atlas.settings.button"), b -> minecraft.setScreen(new SettingsScreen(this)))
-				.bounds(width - 170, 6, 80, 20).build());
+		// Small buttons, just wide enough for their words: Waypoints at the top right, Settings at the bottom right.
+		Component waypoints = Component.translatable("cartographers_atlas.waypoints.button");
+		int waypointsWidth = font.width(waypoints) + 2 * BUTTON_PADDING;
+		addRenderableWidget(Button.builder(waypoints, b -> openWaypoints())
+				.bounds(width - waypointsWidth - BUTTON_MARGIN, BUTTON_MARGIN, waypointsWidth, BUTTON_HEIGHT).build());
+		// Settings: a square vanilla button with just a gear on it (named in its tooltip and for the narrator).
+		Component settings = Component.translatable("cartographers_atlas.settings.button");
+		net.minecraft.client.gui.components.SpriteIconButton gear = net.minecraft.client.gui.components.SpriteIconButton
+				.builder(settings, b -> minecraft.setScreen(new SettingsScreen(this)), true)
+				.sprite(SETTINGS_ICON, SETTINGS_ICON_SIZE, SETTINGS_ICON_SIZE)
+				.size(BUTTON_HEIGHT, BUTTON_HEIGHT)
+				.build();
+		gear.setPosition(width - BUTTON_HEIGHT - BUTTON_MARGIN, height - BUTTON_HEIGHT - BUTTON_MARGIN);
+		gear.setTooltip(net.minecraft.client.gui.components.Tooltip.create(settings));
+		addRenderableWidget(gear);
 	}
 
 	/** The map was closed or covered by a waypoint screen: remember its zoom for next time. */
@@ -237,18 +256,21 @@ public class WorldMapScreen extends Screen {
 	 */
 	private void drawWaypoints(GuiGraphics g, Matrix4f view) {
 		for (Waypoints.Waypoint waypoint : Waypoints.INSTANCE.all()) {
-			if (!waypoint.hidden && waypoint != hoveredWaypoint) drawMarker(g, view, waypoint, MARKER_SIZE);
+			if (!waypoint.hidden && waypoint != hoveredWaypoint) drawMarker(g, view, waypoint, MARKER_SCALE);
 		}
-		if (hoveredWaypoint != null && !hoveredWaypoint.hidden) drawMarker(g, view, hoveredWaypoint, MARKER_SIZE_HOVERED);
+		if (hoveredWaypoint != null && !hoveredWaypoint.hidden) drawMarker(g, view, hoveredWaypoint, MARKER_SCALE_HOVERED);
 	}
 
-	private void drawMarker(GuiGraphics g, Matrix4f view, Waypoints.Waypoint waypoint, int size) {
+	private void drawMarker(GuiGraphics g, Matrix4f view, Waypoints.Waypoint waypoint, int scale) {
 		Vector3f at = screenPos(view, waypoint);
 		g.pose().pushPose();
 		g.pose().translate(Math.round(at.x), Math.round(at.y), 0);
 		if (waypoint.death) {
-			g.blit(DEATH_X, -size / 2, -size / 2, size, size, 0, 0, 8, 8, 8, 8);
+			// The X, centered on the spot.
+			int size = DEATH_PIXELS * scale;
+			g.blit(DEATH_MARKER, -size / 2, -size / 2, size, size, 0, 0, DEATH_PIXELS, DEATH_PIXELS, DEATH_PIXELS, DEATH_PIXELS);
 		} else {
+			int size = BANNER_PIXELS * scale;
 			int rgb = markerColor(waypoint.color);
 			// Divided by the cloth's grey, so the cloth comes out the waypoint's color exactly.
 			float cloth = BannerMarker.CLOTH;
@@ -654,7 +676,7 @@ public class WorldMapScreen extends Screen {
 			onClose();
 			return true;
 		}
-		if (keyCode == GLFW.GLFW_KEY_W) {
+		if (WorldMap.WAYPOINTS.matches(keyCode, scanCode)) {
 			openWaypoints();
 			return true;
 		}
