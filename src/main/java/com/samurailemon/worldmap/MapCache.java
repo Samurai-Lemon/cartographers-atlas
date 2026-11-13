@@ -57,7 +57,7 @@ final class MapCache {
 	static final MapCache INSTANCE = new MapCache();
 
 	private final ExecutorService workers = Executors.newFixedThreadPool(THREADS, r -> {
-		Thread thread = new Thread(r, "World Map Mesher");
+		Thread thread = new Thread(r, "Cartographer's Atlas Mesher");
 		thread.setDaemon(true);
 		thread.setPriority(Thread.NORM_PRIORITY - 1);
 		return thread;

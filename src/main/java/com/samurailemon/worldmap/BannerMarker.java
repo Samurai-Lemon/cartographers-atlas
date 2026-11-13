@@ -21,7 +21,7 @@ import java.util.Optional;
 final class BannerMarker {
 	private static final Logger LOG = LogUtils.getLogger();
 	private static final ResourceLocation SOURCE = ResourceLocation.withDefaultNamespace("textures/map/decorations/white_banner.png");
-	private static final ResourceLocation TEXTURE = ResourceLocation.fromNamespaceAndPath("worldmap", "dynamic/banner_marker");
+	private static final ResourceLocation TEXTURE = ResourceLocation.fromNamespaceAndPath("cartographers_atlas", "dynamic/banner_marker");
 	/** What black becomes, as a fraction of white: the frame ends up this dark relative to the cloth. */
 	private static final float FRAME = 0.45f;
 	/** The vanilla banner's cloth grey, before lightening. */

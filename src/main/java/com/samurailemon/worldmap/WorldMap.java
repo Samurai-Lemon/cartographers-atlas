@@ -19,10 +19,10 @@ import org.lwjgl.glfw.GLFW;
 
 /** Client entrypoint: the key that opens the map, and the hooks that record exploration. */
 public class WorldMap implements ClientModInitializer {
-	static final KeyMapping OPEN = new KeyMapping("key.worldmap.open", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_M,
-			"key.categories.worldmap");
-	static final KeyMapping ADD_WAYPOINT = new KeyMapping("key.worldmap.waypoint", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_B,
-			"key.categories.worldmap");
+	static final KeyMapping OPEN = new KeyMapping("key.cartographers_atlas.open", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_M,
+			"key.categories.cartographers_atlas");
+	static final KeyMapping ADD_WAYPOINT = new KeyMapping("key.cartographers_atlas.waypoint", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_B,
+			"key.categories.cartographers_atlas");
 	/** Whether the player was dead last tick, to drop a death waypoint once per death. */
 	private static boolean wasDead;
 
@@ -63,7 +63,7 @@ public class WorldMap implements ClientModInitializer {
 		ResourceManagerHelper.get(PackType.CLIENT_RESOURCES).registerReloadListener(new SimpleSynchronousResourceReloadListener() {
 			@Override
 			public ResourceLocation getFabricId() {
-				return ResourceLocation.fromNamespaceAndPath("worldmap", "palette");
+				return ResourceLocation.fromNamespaceAndPath("cartographers_atlas", "palette");
 			}
 
 			@Override

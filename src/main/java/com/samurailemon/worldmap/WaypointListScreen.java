@@ -47,7 +47,7 @@ final class WaypointListScreen extends Screen {
 	@Nullable private Waypoints.Waypoint selected;
 
 	WaypointListScreen(WorldMapScreen map) {
-		super(Component.translatable("worldmap.waypoints.title"));
+		super(Component.translatable("cartographers_atlas.waypoints.title"));
 		this.map = map;
 	}
 
@@ -84,16 +84,16 @@ final class WaypointListScreen extends Screen {
 		int middle = width / 2;
 		if (page > 0) {
 			addRenderableWidget(new ImageButton(middle - 40 - ARROW_WIDTH, panelY + PAGE_ROW, ARROW_WIDTH, ARROW_HEIGHT, BACKWARD, b -> turn(-1),
-					Component.translatable("worldmap.waypoints.previous")));
+					Component.translatable("cartographers_atlas.waypoints.previous")));
 		}
 		if (page < pages - 1) {
 			addRenderableWidget(new ImageButton(middle + 40, panelY + PAGE_ROW, ARROW_WIDTH, ARROW_HEIGHT, FORWARD, b -> turn(1),
-					Component.translatable("worldmap.waypoints.next")));
+					Component.translatable("cartographers_atlas.waypoints.next")));
 		}
 
 		// What to do with the picked waypoint.
 		int actionWidth = (INNER - 4 * GAP) / 5;
-		Button show = Button.builder(Component.translatable("worldmap.waypoints.show"), b -> {
+		Button show = Button.builder(Component.translatable("cartographers_atlas.waypoints.show"), b -> {
 			if (selected == null) return;
 			map.centerOn(selected.x + 0.5, selected.y, selected.z + 0.5);
 			onClose();
@@ -104,17 +104,17 @@ final class WaypointListScreen extends Screen {
 			Waypoints.INSTANCE.changed();
 			b.setMessage(visibilityLabel());
 		}).bounds(left + actionWidth + GAP, panelY + ACTION_ROW, actionWidth, 20).build();
-		Button edit = Button.builder(Component.translatable("worldmap.waypoints.edit"), b -> {
+		Button edit = Button.builder(Component.translatable("cartographers_atlas.waypoints.edit"), b -> {
 			if (selected != null) minecraft.setScreen(WaypointEditScreen.edit(this, selected));
 		}).bounds(left + 2 * (actionWidth + GAP), panelY + ACTION_ROW, actionWidth, 20).build();
-		Button delete = Button.builder(Component.translatable("worldmap.waypoint.delete"), b -> {
+		Button delete = Button.builder(Component.translatable("cartographers_atlas.waypoint.delete"), b -> {
 			if (selected == null) return;
 			Waypoints.INSTANCE.remove(selected);
 			selected = null;
 			rebuildWidgets();
 		}).bounds(left + 3 * (actionWidth + GAP), panelY + ACTION_ROW, actionWidth, 20).build();
 		// Teleporting, for players allowed to (see WaypointTeleport); then back to the game to see where they landed.
-		Button teleport = Button.builder(Component.translatable("worldmap.waypoints.teleport"), b -> {
+		Button teleport = Button.builder(Component.translatable("cartographers_atlas.waypoints.teleport"), b -> {
 			if (selected == null) return;
 			WaypointTeleport.teleport(minecraft, selected);
 			minecraft.setScreen(null);
@@ -125,7 +125,7 @@ final class WaypointListScreen extends Screen {
 		}
 		if (!WaypointTeleport.allowed(minecraft)) {
 			teleport.active = false;
-			teleport.setTooltip(Tooltip.create(Component.translatable("worldmap.waypoints.teleport.denied")));
+			teleport.setTooltip(Tooltip.create(Component.translatable("cartographers_atlas.waypoints.teleport.denied")));
 		}
 
 		addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose())
@@ -138,7 +138,7 @@ final class WaypointListScreen extends Screen {
 	}
 
 	private Component visibilityLabel() {
-		return Component.translatable(selected != null && selected.hidden ? "worldmap.waypoints.hidden" : "worldmap.waypoints.shown");
+		return Component.translatable(selected != null && selected.hidden ? "cartographers_atlas.waypoints.hidden" : "cartographers_atlas.waypoints.shown");
 	}
 
 	@Override
@@ -152,7 +152,7 @@ final class WaypointListScreen extends Screen {
 		List<Waypoints.Waypoint> waypoints = sorted();
 		int pages = Math.max(1, (waypoints.size() + PER_PAGE - 1) / PER_PAGE);
 		if (waypoints.isEmpty()) {
-			Component empty = Component.translatable("worldmap.waypoints.empty");
+			Component empty = Component.translatable("cartographers_atlas.waypoints.empty");
 			g.drawString(font, empty, (width - font.width(empty)) / 2, panelY + GRID_TOP + ROWS * 12 - 4, DETAIL, false);
 		} else {
 			// The page number between the arrows, as the recipe book shows it.
@@ -169,7 +169,7 @@ final class WaypointListScreen extends Screen {
 			if (player != null) where += "  ·  " + distance(player, selected) + " m";
 			detail = Component.literal(where);
 		} else {
-			detail = Component.translatable("worldmap.waypoints.pick");
+			detail = Component.translatable("cartographers_atlas.waypoints.pick");
 		}
 		g.drawString(font, detail, (width - font.width(detail)) / 2, panelY + DETAIL_ROW, DETAIL, false);
 	}

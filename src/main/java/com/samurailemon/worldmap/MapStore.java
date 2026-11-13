@@ -36,7 +36,7 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Everything the map remembers about the current level: a {@link ChunkSnapshot} per explored chunk,
- * kept in memory and saved to {@code .minecraft/worldmap/<world>/<dimension>/r.<x>.<z>.dat}, one
+ * kept in memory and saved to {@code .minecraft/cartographers_atlas/<world>/<dimension>/r.<x>.<z>.dat}, one
  * compressed NBT file per 32x32-chunk region.
  *
  * <p>That's the surface. Underground (and always under a ceiling, as in the Nether) it's instead a
@@ -65,7 +65,7 @@ final class MapStore {
 	private static final int LAYER_SWITCH_TICKS = 10;
 
 	private final ExecutorService io = Executors.newSingleThreadExecutor(r -> {
-		Thread thread = new Thread(r, "World Map IO");
+		Thread thread = new Thread(r, "Cartographer's Atlas IO");
 		thread.setDaemon(true);
 		return thread;
 	});
@@ -297,7 +297,7 @@ final class MapStore {
 
 	private void attach(Minecraft minecraft) {
 		level = minecraft.level;
-		Path root = minecraft.gameDirectory.toPath().resolve("worldmap");
+		Path root = minecraft.gameDirectory.toPath().resolve("cartographers_atlas");
 		String world = worldName(minecraft);
 		dimensionDir = root.resolve(world).resolve(safe(level.dimension().location().toString()));
 		dir = dimensionDir;

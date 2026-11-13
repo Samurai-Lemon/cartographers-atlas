@@ -25,7 +25,7 @@ final class SettingsScreen extends Screen {
 	private int rows;
 
 	SettingsScreen(@Nullable Screen parent) {
-		super(Component.translatable("worldmap.settings.title"));
+		super(Component.translatable("cartographers_atlas.settings.title"));
 		this.parent = parent;
 	}
 
@@ -38,11 +38,11 @@ final class SettingsScreen extends Screen {
 		panelY = (height - panelHeight) / 2;
 
 		addRenderableWidget(CycleButton.<Settings.CompassMode>builder(mode -> Component.translatable(
-						"worldmap.settings.compass." + mode.name().toLowerCase(java.util.Locale.ROOT)))
+						"cartographers_atlas.settings.compass." + mode.name().toLowerCase(java.util.Locale.ROOT)))
 				.withValues(Settings.CompassMode.values())
 				.withInitialValue(settings.compassMode)
-				.withTooltip(mode -> Tooltip.create(Component.translatable("worldmap.settings.compass.tooltip")))
-				.create(panelX + MARGIN, rowY(), INNER, 20, Component.translatable("worldmap.settings.compass"), (button, mode) -> {
+				.withTooltip(mode -> Tooltip.create(Component.translatable("cartographers_atlas.settings.compass.tooltip")))
+				.create(panelX + MARGIN, rowY(), INNER, 20, Component.translatable("cartographers_atlas.settings.compass"), (button, mode) -> {
 					settings.compassMode = mode;
 					settings.save();
 				}));
@@ -50,22 +50,22 @@ final class SettingsScreen extends Screen {
 		toggle("waypointLabels", settings.waypointLabels, on -> settings.waypointLabels = on);
 		toggle("deathWaypoints", settings.deathWaypoints, on -> settings.deathWaypoints = on);
 		// Auto or Off rather than On or Off: on, it still only switches when underground.
-		addRenderableWidget(CycleButton.<Boolean>builder(on -> on ? Component.translatable("worldmap.settings.caveMode.auto") : CommonComponents.OPTION_OFF)
+		addRenderableWidget(CycleButton.<Boolean>builder(on -> on ? Component.translatable("cartographers_atlas.settings.caveMode.auto") : CommonComponents.OPTION_OFF)
 				.withValues(true, false)
 				.withInitialValue(settings.caveMode)
-				.withTooltip(on -> Tooltip.create(Component.translatable("worldmap.settings.caveMode.tooltip")))
-				.create(panelX + MARGIN, rowY(), INNER, 20, Component.translatable("worldmap.settings.caveMode"), (button, on) -> {
+				.withTooltip(on -> Tooltip.create(Component.translatable("cartographers_atlas.settings.caveMode.tooltip")))
+				.create(panelX + MARGIN, rowY(), INNER, 20, Component.translatable("cartographers_atlas.settings.caveMode"), (button, on) -> {
 					settings.caveMode = on;
 					settings.save();
 				}));
 		rows++;
 		toggle("blockInfo", settings.blockInfo, on -> settings.blockInfo = on);
 		addRenderableWidget(CycleButton.<Settings.MapStyle>builder(style -> Component.translatable(
-						"worldmap.settings.mapStyle." + style.name().toLowerCase(java.util.Locale.ROOT)))
+						"cartographers_atlas.settings.mapStyle." + style.name().toLowerCase(java.util.Locale.ROOT)))
 				.withValues(Settings.MapStyle.values())
 				.withInitialValue(settings.mapStyle)
-				.withTooltip(style -> Tooltip.create(Component.translatable("worldmap.settings.mapStyle.tooltip")))
-				.create(panelX + MARGIN, rowY(), INNER, 20, Component.translatable("worldmap.settings.mapStyle"), (button, style) -> {
+				.withTooltip(style -> Tooltip.create(Component.translatable("cartographers_atlas.settings.mapStyle.tooltip")))
+				.create(panelX + MARGIN, rowY(), INNER, 20, Component.translatable("cartographers_atlas.settings.mapStyle"), (button, style) -> {
 					settings.mapStyle = style;
 					settings.save();
 					MapCache.INSTANCE.clear(); // drawn again, in the new style
@@ -79,8 +79,8 @@ final class SettingsScreen extends Screen {
 	/** An On/Off button for one setting, labeled and explained by its translation keys. */
 	private void toggle(String key, boolean value, Consumer<Boolean> set) {
 		addRenderableWidget(CycleButton.onOffBuilder(value)
-				.withTooltip(on -> Tooltip.create(Component.translatable("worldmap.settings." + key + ".tooltip")))
-				.create(panelX + MARGIN, rowY(), INNER, 20, Component.translatable("worldmap.settings." + key), (button, on) -> {
+				.withTooltip(on -> Tooltip.create(Component.translatable("cartographers_atlas.settings." + key + ".tooltip")))
+				.create(panelX + MARGIN, rowY(), INNER, 20, Component.translatable("cartographers_atlas.settings." + key), (button, on) -> {
 					set.accept(on);
 					Settings.INSTANCE.save();
 				}));

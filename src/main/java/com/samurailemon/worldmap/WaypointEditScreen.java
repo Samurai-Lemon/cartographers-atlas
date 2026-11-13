@@ -48,7 +48,7 @@ final class WaypointEditScreen extends Screen {
 	}
 
 	private WaypointEditScreen(@Nullable Screen parent, @Nullable Waypoints.Waypoint existing, int x, int y, int z) {
-		super(Component.translatable(existing == null ? "worldmap.waypoint.new" : "worldmap.waypoint.edit"));
+		super(Component.translatable(existing == null ? "cartographers_atlas.waypoint.new" : "cartographers_atlas.waypoint.edit"));
 		this.parent = parent;
 		this.existing = existing;
 		startX = x;
@@ -69,7 +69,7 @@ final class WaypointEditScreen extends Screen {
 		String yText = y != null ? y.getValue() : String.valueOf(startY);
 		String zText = z != null ? z.getValue() : String.valueOf(startZ);
 
-		name = new EditBox(font, left, panelY + NAME_FIELD, INNER, 20, Component.translatable("worldmap.waypoint.name"));
+		name = new EditBox(font, left, panelY + NAME_FIELD, INNER, 20, Component.translatable("cartographers_atlas.waypoint.name"));
 		name.setMaxLength(48);
 		name.setValue(nameText);
 		name.setResponder(text -> updateSave());
@@ -94,12 +94,12 @@ final class WaypointEditScreen extends Screen {
 		// Save and Cancel, and Delete when editing, sharing the bottom row.
 		int buttons = existing != null ? 3 : 2;
 		int buttonWidth = (INNER - (buttons - 1) * GAP) / buttons;
-		save = addRenderableWidget(Button.builder(Component.translatable("worldmap.waypoint.save"), b -> save())
+		save = addRenderableWidget(Button.builder(Component.translatable("cartographers_atlas.waypoint.save"), b -> save())
 				.bounds(left, panelY + BUTTON_ROW, buttonWidth, 20).build());
 		addRenderableWidget(Button.builder(Component.translatable("gui.cancel"), b -> onClose())
 				.bounds(left + buttonWidth + GAP, panelY + BUTTON_ROW, buttonWidth, 20).build());
 		if (existing != null) {
-			addRenderableWidget(Button.builder(Component.translatable("worldmap.waypoint.delete"), b -> delete())
+			addRenderableWidget(Button.builder(Component.translatable("cartographers_atlas.waypoint.delete"), b -> delete())
 					.bounds(left + 2 * (buttonWidth + GAP), panelY + BUTTON_ROW, buttonWidth, 20).build());
 		}
 		setInitialFocus(name);
@@ -116,7 +116,7 @@ final class WaypointEditScreen extends Screen {
 	}
 
 	private Component hiddenLabel() {
-		return Component.translatable(hidden ? "worldmap.waypoint.hidden.on" : "worldmap.waypoint.hidden.off");
+		return Component.translatable(hidden ? "cartographers_atlas.waypoint.hidden.on" : "cartographers_atlas.waypoint.hidden.off");
 	}
 
 	@Override
@@ -135,13 +135,13 @@ final class WaypointEditScreen extends Screen {
 		BlankPanel.draw(g, panelX, panelY, PANEL_WIDTH, PANEL_HEIGHT);
 		int left = panelX + MARGIN, text = BlankPanel.TEXT_COLOR;
 		g.drawString(font, title, panelX + (PANEL_WIDTH - font.width(title)) / 2, panelY + TITLE_ROW, text, false);
-		g.drawString(font, Component.translatable("worldmap.waypoint.name"), left, panelY + NAME_LABEL, text, false);
+		g.drawString(font, Component.translatable("cartographers_atlas.waypoint.name"), left, panelY + NAME_LABEL, text, false);
 		if (x.visible) {
 			g.drawString(font, "X", x.getX(), panelY + COORD_LABEL, text, false);
 			g.drawString(font, "Y", y.getX(), panelY + COORD_LABEL, text, false);
 			g.drawString(font, "Z", z.getX(), panelY + COORD_LABEL, text, false);
 		}
-		g.drawString(font, Component.translatable("worldmap.waypoint.color"), left, panelY + COLOR_LABEL, text, false);
+		g.drawString(font, Component.translatable("cartographers_atlas.waypoint.color"), left, panelY + COLOR_LABEL, text, false);
 		// The chosen color, in an inventory slot beside the slider.
 		int sx = left, sy = panelY + COLOR_ROW + 1;
 		g.blitSprite(SLOT, sx, sy, SLOT_SIZE, SLOT_SIZE);

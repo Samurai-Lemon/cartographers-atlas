@@ -97,7 +97,7 @@ public class WorldMapScreen extends Screen {
 	private record Hit(BlockPos pos, BlockState state) {}
 
 	public WorldMapScreen() {
-		super(Component.translatable("worldmap.screen.title"));
+		super(Component.translatable("cartographers_atlas.screen.title"));
 	}
 
 	@Override
@@ -117,9 +117,9 @@ public class WorldMapScreen extends Screen {
 			// Never farther out than detail reaches (the window may have grown since).
 			scale = Math.max(scale, Math.min(minScale(), MAX_SCALE));
 		}
-		addRenderableWidget(Button.builder(Component.translatable("worldmap.waypoints.button"), b -> openWaypoints())
+		addRenderableWidget(Button.builder(Component.translatable("cartographers_atlas.waypoints.button"), b -> openWaypoints())
 				.bounds(width - 86, 6, 80, 20).build());
-		addRenderableWidget(Button.builder(Component.translatable("worldmap.settings.button"), b -> minecraft.setScreen(new SettingsScreen(this)))
+		addRenderableWidget(Button.builder(Component.translatable("cartographers_atlas.settings.button"), b -> minecraft.setScreen(new SettingsScreen(this)))
 				.bounds(width - 170, 6, 80, 20).build());
 	}
 
@@ -178,7 +178,7 @@ public class WorldMapScreen extends Screen {
 		inkCentered(g, title, 10, ink);
 		if (layer != CaveCapture.SURFACE) {
 			// Under a ceiling it's always a slice of the one big cave: just its heights.
-			String key = minecraft.level.dimensionType().hasCeiling() ? "worldmap.layer.slice" : "worldmap.layer.caves";
+			String key = minecraft.level.dimensionType().hasCeiling() ? "cartographers_atlas.layer.slice" : "cartographers_atlas.layer.caves";
 			inkCentered(g, Component.translatable(key, layer * CaveCapture.LAYER_HEIGHT,
 					layer * CaveCapture.LAYER_HEIGHT + CaveCapture.LAYER_HEIGHT - 1), 22, ink);
 		}
@@ -273,12 +273,12 @@ public class WorldMapScreen extends Screen {
 		if (!coordinatesHidden()) lines.add(Component.literal(waypoint.x + ", " + waypoint.y + ", " + waypoint.z).withStyle(ChatFormatting.GRAY));
 		if (minecraft.player != null) {
 			int distance = (int) Math.sqrt(minecraft.player.distanceToSqr(waypoint.x + 0.5, waypoint.y, waypoint.z + 0.5));
-			lines.add(Component.translatable("worldmap.waypoint.distance", distance).withStyle(ChatFormatting.GRAY));
+			lines.add(Component.translatable("cartographers_atlas.waypoint.distance", distance).withStyle(ChatFormatting.GRAY));
 		}
 		if (WaypointTeleport.allowed(minecraft)) {
-			lines.add(Component.translatable("worldmap.waypoint.hint.teleport").withStyle(ChatFormatting.DARK_GRAY));
+			lines.add(Component.translatable("cartographers_atlas.waypoint.hint.teleport").withStyle(ChatFormatting.DARK_GRAY));
 		}
-		lines.add(Component.translatable("worldmap.waypoint.hint").withStyle(ChatFormatting.DARK_GRAY));
+		lines.add(Component.translatable("cartographers_atlas.waypoint.hint").withStyle(ChatFormatting.DARK_GRAY));
 		return lines;
 	}
 
@@ -578,7 +578,7 @@ public class WorldMapScreen extends Screen {
 		List<Component> lines = new ArrayList<>();
 		lines.add(other.getDisplayName());
 		int distance = (int) Math.sqrt(minecraft.player.distanceToSqr(other));
-		lines.add(Component.translatable("worldmap.waypoint.distance", distance).withStyle(ChatFormatting.GRAY));
+		lines.add(Component.translatable("cartographers_atlas.waypoint.distance", distance).withStyle(ChatFormatting.GRAY));
 		return lines;
 	}
 

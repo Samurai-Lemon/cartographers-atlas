@@ -14,13 +14,13 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 
 /**
- * The mod's settings, the same in every world, saved as {@code config/worldmap.json}. Fields are
+ * The mod's settings, the same in every world, saved as {@code config/cartographers_atlas.json}. Fields are
  * read directly; change them, then call {@link #save}. Client thread only.
  */
 final class Settings {
 	private static final Logger LOG = LogUtils.getLogger();
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-	private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("worldmap.json");
+	private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("cartographers_atlas.json");
 
 	static Settings INSTANCE = load();
 
@@ -73,7 +73,7 @@ final class Settings {
 		MapStore.INSTANCE.runIo(() -> {
 			try {
 				Files.createDirectories(FILE.getParent());
-				Path temp = FILE.resolveSibling("worldmap.json.tmp");
+				Path temp = FILE.resolveSibling("cartographers_atlas.json.tmp");
 				Files.writeString(temp, json, StandardCharsets.UTF_8);
 				Files.move(temp, FILE, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
 			} catch (IOException e) {

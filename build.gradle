@@ -3,13 +3,13 @@ plugins {
 }
 
 base {
-	archivesName = 'world-map'
+	archivesName = 'cartographers-atlas'
 }
 
 loom {
-	accessWidenerPath = file("src/main/resources/worldmap.accesswidener")
+	accessWidenerPath = file("src/main/resources/cartographers_atlas.accesswidener")
 	mods {
-		"worldmap" {
+		"cartographers_atlas" {
 			sourceSet sourceSets.main
 		}
 	}

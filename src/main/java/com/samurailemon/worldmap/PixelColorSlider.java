@@ -129,7 +129,7 @@ final class PixelColorSlider extends AbstractSliderButton {
 
 	@Override
 	protected void updateMessage() {
-		setMessage(Component.translatable("worldmap.waypoint.color"));
+		setMessage(Component.translatable("cartographers_atlas.waypoint.color"));
 	}
 
 	@Override

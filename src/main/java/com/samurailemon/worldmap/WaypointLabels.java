@@ -55,7 +55,7 @@ final class WaypointLabels {
 			pose.translate(dx * pull, dy * pull, dz * pull);
 			pose.mulPose(camera.rotation());
 			pose.scale(scale, -scale, scale);
-			Component text = Component.translatable("worldmap.waypoint.label", waypoint.name, (int) distance);
+			Component text = Component.translatable("cartographers_atlas.waypoint.label", waypoint.name, (int) distance);
 			font.drawInBatch(text, -font.width(text) / 2f, 0, 0xFF000000 | waypoint.color, false, pose.last().pose(), buffers,
 					Font.DisplayMode.SEE_THROUGH, background, LightTexture.FULL_BRIGHT);
 			pose.popPose();
