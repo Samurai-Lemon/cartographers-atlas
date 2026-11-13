@@ -38,11 +38,16 @@ final class ChunkSnapshot {
 	/** Palette indices of every column's run, back to back. */
 	private final int[] blocks;
 	private final byte[] biomes;
+	/**
+	 * Per column, one bit: the top block was cut through ({@link CaveCapture}: rock under the cut),
+	 * so it has no top face. Null when none is.
+	 */
+	@org.jetbrains.annotations.Nullable private final long[] cutTops;
 	/** Per column, Y of the highest block that's terrain rather than tree or plant; see {@link #ground}. */
 	private final int[] grounds = new int[256];
 
 	ChunkSnapshot(int chunkX, int chunkZ, BlockState[] palette, ResourceKey<Biome>[] biomePalette, int[] tops, int[] bottoms,
-			int[] blocks, byte[] biomes) {
+			int[] blocks, byte[] biomes, @org.jetbrains.annotations.Nullable long[] cutTops) {
 		this.chunkX = chunkX;
 		this.chunkZ = chunkZ;
 		this.palette = palette;
@@ -51,6 +56,7 @@ final class ChunkSnapshot {
 		this.bottoms = bottoms;
 		this.blocks = blocks;
 		this.biomes = biomes;
+		this.cutTops = cutTops == null || java.util.Arrays.stream(cutTops).allMatch(bits -> bits == 0) ? null : cutTops;
 		offsets = new int[256];
 		for (int i = 0, offset = 0; i < 256; i++) {
 			offsets[i] = offset;
@@ -81,6 +87,21 @@ final class ChunkSnapshot {
 		return !state.canBeReplaced() && !(state.getBlock() instanceof BushBlock);
 	}
 
+	/**
+	 * Whether the column is solid rock left out of a cave layer: nothing of it is drawn, but it hides
+	 * the faces of what's beside it, as the rock would.
+	 */
+	boolean rock(int lx, int lz) {
+		int column = lz * 16 + lx;
+		return tops[column] < bottoms[column] && cutTop(lx, lz);
+	}
+
+	/** Whether the column's top block was cut through, rather than open to the air above. */
+	boolean cutTop(int lx, int lz) {
+		int column = lz * 16 + lx;
+		return cutTops != null && (cutTops[column >> 6] & 1L << (column & 63)) != 0;
+	}
+
 	int top(int lx, int lz) {
 		return tops[lz * 16 + lx];
 	}
@@ -100,6 +121,26 @@ final class ChunkSnapshot {
 		return biomePalette[biomes[lz * 16 + lx] & 0xFF];
 	}
 
+	/**
+	 * Whether this records exactly what {@code other} does. Captures of an unchanged chunk build
+	 * their palettes in the same order, so comparing them entry by entry is enough.
+	 */
+	boolean sameAs(ChunkSnapshot other) {
+		if (other.chunkX != chunkX || other.chunkZ != chunkZ || other.palette.length != palette.length
+				|| other.biomePalette.length != biomePalette.length) {
+			return false;
+		}
+		for (int i = 0; i < palette.length; i++) {
+			if (other.palette[i] != palette[i]) return false;
+		}
+		for (int i = 0; i < biomePalette.length; i++) {
+			if (!other.biomePalette[i].equals(biomePalette[i])) return false;
+		}
+		return java.util.Arrays.equals(other.tops, tops) && java.util.Arrays.equals(other.bottoms, bottoms)
+				&& java.util.Arrays.equals(other.blocks, blocks) && java.util.Arrays.equals(other.biomes, biomes)
+				&& java.util.Arrays.equals(other.cutTops, cutTops);
+	}
+
 	CompoundTag save() {
 		CompoundTag tag = new CompoundTag();
 		tag.putInt("x", chunkX);
@@ -114,6 +155,7 @@ final class ChunkSnapshot {
 		tag.putIntArray("bottoms", bottoms);
 		tag.putIntArray("blocks", blocks);
 		tag.putByteArray("biomes", biomes);
+		if (cutTops != null) tag.putLongArray("cutTops", cutTops);
 		return tag;
 	}
 
@@ -130,7 +172,9 @@ final class ChunkSnapshot {
 		int[] tops = tag.getIntArray("tops"), bottoms = tag.getIntArray("bottoms"), blocks = tag.getIntArray("blocks");
 		byte[] biomes = tag.getByteArray("biomes");
 		if (tops.length != 256 || bottoms.length != 256 || biomes.length != 256) throw new IllegalArgumentException("bad chunk snapshot");
-		ChunkSnapshot snapshot = new ChunkSnapshot(tag.getInt("x"), tag.getInt("z"), palette, biomePalette, tops, bottoms, blocks, biomes);
+		long[] cutTops = tag.contains("cutTops", Tag.TAG_LONG_ARRAY) ? tag.getLongArray("cutTops") : null;
+		if (cutTops != null && cutTops.length != 4) throw new IllegalArgumentException("bad chunk snapshot");
+		ChunkSnapshot snapshot = new ChunkSnapshot(tag.getInt("x"), tag.getInt("z"), palette, biomePalette, tops, bottoms, blocks, biomes, cutTops);
 		for (int block : blocks) {
 			if (block < 0 || block >= palette.length) throw new IllegalArgumentException("bad palette index");
 		}

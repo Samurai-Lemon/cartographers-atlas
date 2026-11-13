@@ -1,44 +1,100 @@
 package com.samurailemon.worldmap;
 
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.VertexBuffer;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ShaderInstance;
+import net.minecraft.ChatFormatting;
+import net.minecraft.Util;
+import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.Mth;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL11;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * The full-screen map: the explored world as simplified textured blocks, seen through an orthographic
  * camera tilted 30° down and turned 45°, so a block's top is a 2:1 diamond.
  *
  * <p>The camera looks at the player's block position from when the map opened; dragging pans in
- * screen space, scrolling zooms about the cursor, and Q/E turn the view in 90° steps.
+ * screen space, scrolling zooms about the cursor. Hovering
+ * a block highlights it and shows its name, coordinates and biome. Waypoints show as map banners:
+ * click one to teleport there (creative or cheats), right-click one to edit it or the ground to
+ * add one; W (or the button) lists them. F3 shows a
+ * line of stats.
  */
 public class WorldMapScreen extends Screen {
 	private static final float PITCH = (float) Math.toRadians(30);
-	private static final float MIN_SCALE = 0.5f, MAX_SCALE = 48f;
-	/** Time spent meshing chunks per frame while the map is open. */
-	private static final long MESH_BUDGET_NANOS = 8_000_000;
+	/** Closest zoom, in GUI pixels per block; the farthest is {@link #minScale}, set by how far detail reaches. */
+	private static final float MAX_SCALE = 48f;
 	private static final int BACKGROUND = 0xFF15161C;
+	private static final int HIGHLIGHT = 0x60FFFFFF;
+	private static final int INK = 0xFF3B2A17, CHALK = 0xFFD8D0C0;
+	/** The player's marker: the arrow from the game's own maps, and its size on screen. */
+	private static final net.minecraft.resources.ResourceLocation PLAYER_ARROW =
+			net.minecraft.resources.ResourceLocation.withDefaultNamespace("textures/map/decorations/player.png");
+	private static final int PLAYER_SIZE = 16;
+	/** Other players: their skin's face, at twice its pixels, as big as this player's arrow. */
+	private static final int OTHER_PLAYER_SIZE = 16;
+
+	/**
+	 * Waypoint markers, from the game's own maps: the white banner tinted with the waypoint's
+	 * color, its frame a darker shade of it ({@link BannerMarker}), and the treasure-map X for
+	 * deaths. Both are 8×8, drawn at twice that, three times when hovered.
+	 */
+	private static final net.minecraft.resources.ResourceLocation DEATH_X =
+			net.minecraft.resources.ResourceLocation.withDefaultNamespace("textures/map/decorations/red_x.png");
+	private static final int MARKER_SIZE = 16, MARKER_SIZE_HOVERED = 24;
+	/** A marker's color is lifted until its brightest channel is at least this, so black cloth stands apart from the outline. */
+	private static final int MARKER_MIN_BRIGHTNESS = 0x48;
+	/** How near the cursor must be to a marker's middle to pick it. */
+	private static final float MARKER_PICK = 9;
+	/** Chunks of full detail kept past the screen's edge, so panning finds them ready. */
+	private static final int DETAIL_MARGIN = 4;
+	/** Most blocks a hover ray steps through before giving up. */
+	private static final int MAX_PICK_STEPS = 4096;
 
 	private boolean opened;
 	private int centerX, centerY, centerZ;
 	/** GUI pixels per block. */
 	private float scale = 4f;
+	/**
+	 * The zoom the map was last left at, kept between openings (but not across levels),
+	 * so it opens as you left it rather than back at the default.
+	 */
+	private static float rememberedScale = 4f;
+	@Nullable private static net.minecraft.client.multiplayer.ClientLevel rememberedLevel;
 	private float panX, panY;
-	/** Quarter turns; 0 looks from the south-east toward the north-west. */
-	private int rotation;
+	/** The view this frame was drawn with, for picking with the mouse. */
+	private Matrix4f lastView = new Matrix4f();
+	@Nullable private Waypoints.Waypoint hoveredWaypoint;
+	/** The waypoint a left click started on, and where: released on it without dragging, it teleports there. */
+	@Nullable private Waypoints.Waypoint pressedWaypoint;
+	private double pressX, pressY;
+	/** Whether the stats line (F3) is showing, and the draw calls counted for it this frame. */
+	private boolean stats;
+	private int drawCalls;
+	/** The remembered world, for finding the block under the cursor. */
+	@Nullable private MapView hoverView;
+
+	private record Hit(BlockPos pos, BlockState state) {}
 
 	public WorldMapScreen() {
 		super(Component.translatable("worldmap.screen.title"));
@@ -46,48 +102,355 @@ public class WorldMapScreen extends Screen {
 
 	@Override
 	protected void init() {
-		// init() also runs on resize; only set up once.
-		if (opened || minecraft.level == null || minecraft.player == null) return;
-		opened = true;
-		LocalPlayer player = minecraft.player;
-		centerX = player.getBlockX();
-		centerY = player.getBlockY();
-		centerZ = player.getBlockZ();
-		MapCache.INSTANCE.open(minecraft.level, player.chunkPosition(), minecraft.options.getEffectiveRenderDistance());
+		// init() also runs on resize and on coming back from the waypoint screens; set the view up once.
+		if (!opened && minecraft.level != null && minecraft.player != null) {
+			opened = true;
+			LocalPlayer player = minecraft.player;
+			centerX = player.getBlockX();
+			centerY = player.getBlockY();
+			centerZ = player.getBlockZ();
+			hoverView = new MapView(MapStore.INSTANCE::get, minecraft.level);
+			if (rememberedLevel == minecraft.level) scale = rememberedScale;
+			// Unfolding the map: the sound of a page turning, as a book makes.
+			minecraft.getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
+					net.minecraft.sounds.SoundEvents.BOOK_PAGE_TURN, 1));
+			// Never farther out than detail reaches (the window may have grown since).
+			scale = Math.max(scale, Math.min(minScale(), MAX_SCALE));
+		}
+		addRenderableWidget(Button.builder(Component.translatable("worldmap.waypoints.button"), b -> openWaypoints())
+				.bounds(width - 86, 6, 80, 20).build());
+		addRenderableWidget(Button.builder(Component.translatable("worldmap.settings.button"), b -> minecraft.setScreen(new SettingsScreen(this)))
+				.bounds(width - 170, 6, 80, 20).build());
 	}
 
+	/** The map was closed or covered by a waypoint screen: remember its zoom for next time. */
 	@Override
 	public void removed() {
-		MapCache.INSTANCE.close();
+		rememberedScale = scale;
+		rememberedLevel = minecraft.level;
+	}
+
+	private void openWaypoints() {
+		minecraft.setScreen(new WaypointListScreen(this));
+	}
+
+	/** Pans the view so that world position (x, y, z) is in the middle of the screen. */
+	void centerOn(double x, double y, double z) {
+		panX = 0;
+		panY = 0;
+		Vector3f at = viewMatrix().transformPosition(new Vector3f((float) (x - centerX), (float) (y - centerY), (float) (z - centerZ)));
+		panX = width / 2f - at.x;
+		panY = height / 2f - at.y;
 	}
 
 	@Override
 	public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-		// Opaque, and no blur: the map covers the whole screen.
+		// Opaque, and no blur: the map covers the whole screen. The map itself is the background, so
+		// the buttons draw on top of it.
 		g.fill(0, 0, width, height, BACKGROUND);
+		// Everything is kept ready in the background; this just keeps it moving while the map is up.
+		MapCache.INSTANCE.work(MapCache.FRAME_BUDGET_NANOS, true);
+		lastView = viewMatrix();
+		followView(lastView);
+		g.flush();
+		drawTerrain(lastView);
 	}
 
 	@Override
 	public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-		super.render(g, mouseX, mouseY, partialTick);
-		MapCache.INSTANCE.work(MESH_BUDGET_NANOS);
-
-		Matrix4f view = viewMatrix();
-		g.flush();
-		drawTerrain(view);
+		super.render(g, mouseX, mouseY, partialTick); // the map (as background), then the buttons
+		Matrix4f view = lastView;
+		boolean dragging = minecraft.mouseHandler.isLeftPressed();
+		hoveredWaypoint = dragging ? null : waypointAt(view, mouseX, mouseY);
+		Hit hit = dragging || hoveredWaypoint != null ? null : pick(view, mouseX, mouseY);
+		if (hit != null) drawHighlight(g, view, hit.pos());
+		drawWaypoints(g, view);
 		// Screens get the frame time, not the partial tick, as partialTick; ask the timer instead.
-		drawPlayer(g, view, minecraft.getTimer().getGameTimeDeltaPartialTick(true));
+		float tickDelta = minecraft.getTimer().getGameTimeDeltaPartialTick(true);
+		net.minecraft.client.player.AbstractClientPlayer hoveredPlayer = drawOtherPlayers(g, view, tickDelta, dragging || hoveredWaypoint != null ? -1 : mouseX, mouseY);
+		if (hoveredPlayer != null) hit = null;
+		drawPlayer(g, view, tickDelta);
 
-		g.drawCenteredString(font, title, width / 2, 10, 0xFFFFFF);
-		int pending = MapCache.INSTANCE.pending();
-		if (pending > 0) {
-			g.drawCenteredString(font, Component.translatable("worldmap.screen.mapping", pending), width / 2, height - 20, 0xA0A0A0);
+		// Dark ink, no shadow: the text sits on parchment.
+		// On a cave layer the text sits on dark rock instead: pale, like chalk.
+		int layer = MapStore.INSTANCE.layer();
+		int ink = layer == CaveCapture.SURFACE ? INK : CHALK;
+		inkCentered(g, title, 10, ink);
+		if (layer != CaveCapture.SURFACE) {
+			// Under a ceiling it's always a slice of the one big cave: just its heights.
+			String key = minecraft.level.dimensionType().hasCeiling() ? "worldmap.layer.slice" : "worldmap.layer.caves";
+			inkCentered(g, Component.translatable(key, layer * CaveCapture.LAYER_HEIGHT,
+					layer * CaveCapture.LAYER_HEIGHT + CaveCapture.LAYER_HEIGHT - 1), 22, ink);
 		}
+		if (stats) drawStats(g);
+		if (hoveredWaypoint != null) g.renderComponentTooltip(font, describe(hoveredWaypoint), mouseX, mouseY);
+		else if (hoveredPlayer != null) g.renderComponentTooltip(font, describe(hoveredPlayer), mouseX, mouseY);
+		else if (hit != null && Settings.INSTANCE.blockInfo) g.renderComponentTooltip(font, describe(hit), mouseX, mouseY);
+	}
+
+	/**
+	 * The map alone, as the backdrop of a menu opened over it: the land, the waypoint markers and the
+	 * player, with no hover highlight, tooltip, title or buttons. Leaves the depth buffer cleared,
+	 * so the menu draws on top whatever depth its pieces use.
+	 */
+	void renderBackdrop(GuiGraphics g, float partialTick) {
+		renderBackground(g, -1, -1, partialTick);
+		hoveredWaypoint = null;
+		drawWaypoints(g, lastView);
+		drawPlayer(g, lastView, minecraft.getTimer().getGameTimeDeltaPartialTick(true));
+		g.flush();
+		clearDepth();
+	}
+
+	/** Clears the depth buffer, so whatever's drawn next lands on top of everything before it. */
+	static void clearDepth() {
+		RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+	}
+
+	/** Where a waypoint sits on screen: the middle of its block, at its height. */
+	private Vector3f screenPos(Matrix4f view, Waypoints.Waypoint waypoint) {
+		return view.transformPosition(new Vector3f(waypoint.x + 0.5f - centerX, waypoint.y - centerY, waypoint.z + 0.5f - centerZ));
+	}
+
+	/** The shown waypoint whose marker is under the cursor, nearest first; null if none. */
+	@Nullable
+	private Waypoints.Waypoint waypointAt(Matrix4f view, double mouseX, double mouseY) {
+		Waypoints.Waypoint best = null;
+		double bestDistance = MARKER_PICK * MARKER_PICK;
+		for (Waypoints.Waypoint waypoint : Waypoints.INSTANCE.all()) {
+			if (waypoint.hidden) continue;
+			Vector3f at = screenPos(view, waypoint);
+			// A banner stands above its point, a death X sits on it; aim at its middle.
+			double dx = mouseX - at.x, dy = mouseY - (waypoint.death ? at.y : at.y - MARKER_SIZE / 2f);
+			if (dx * dx + dy * dy < bestDistance) {
+				best = waypoint;
+				bestDistance = dx * dx + dy * dy;
+			}
+		}
+		return best;
+	}
+
+	/**
+	 * Each shown waypoint as a map marker on its spot: a banner in its color with the pole's foot on
+	 * the spot, or for a death the red X centered on it. Names show only in the tooltip when
+	 * hovered. The hovered marker is drawn last, on top.
+	 */
+	private void drawWaypoints(GuiGraphics g, Matrix4f view) {
+		for (Waypoints.Waypoint waypoint : Waypoints.INSTANCE.all()) {
+			if (!waypoint.hidden && waypoint != hoveredWaypoint) drawMarker(g, view, waypoint, MARKER_SIZE);
+		}
+		if (hoveredWaypoint != null && !hoveredWaypoint.hidden) drawMarker(g, view, hoveredWaypoint, MARKER_SIZE_HOVERED);
+	}
+
+	private void drawMarker(GuiGraphics g, Matrix4f view, Waypoints.Waypoint waypoint, int size) {
+		Vector3f at = screenPos(view, waypoint);
+		g.pose().pushPose();
+		g.pose().translate(Math.round(at.x), Math.round(at.y), 0);
+		if (waypoint.death) {
+			g.blit(DEATH_X, -size / 2, -size / 2, size, size, 0, 0, 8, 8, 8, 8);
+		} else {
+			int rgb = markerColor(waypoint.color);
+			// Divided by the cloth's grey, so the cloth comes out the waypoint's color exactly.
+			float cloth = BannerMarker.CLOTH;
+			g.setColor((rgb >> 16 & 0xFF) / 255f / cloth, (rgb >> 8 & 0xFF) / 255f / cloth, (rgb & 0xFF) / 255f / cloth, 1);
+			g.blit(BannerMarker.texture(), -size / 2, -size, size, size, 0, 0, 8, 8, 8, 8);
+			g.setColor(1, 1, 1, 1);
+		}
+		g.pose().popPose();
+	}
+
+	/** A waypoint's color for its banner: very dark colors lifted, so the cloth doesn't vanish into the black outline. */
+	static int markerColor(int rgb) {
+		int r = rgb >> 16 & 0xFF, gr = rgb >> 8 & 0xFF, b = rgb & 0xFF;
+		int lift = MARKER_MIN_BRIGHTNESS - Math.max(r, Math.max(gr, b));
+		if (lift <= 0) return rgb & 0xFFFFFF;
+		return (r + lift) << 16 | (gr + lift) << 8 | (b + lift);
+	}
+
+	private List<Component> describe(Waypoints.Waypoint waypoint) {
+		List<Component> lines = new ArrayList<>();
+		lines.add(Component.literal(waypoint.name).withColor(waypoint.color));
+		if (!coordinatesHidden()) lines.add(Component.literal(waypoint.x + ", " + waypoint.y + ", " + waypoint.z).withStyle(ChatFormatting.GRAY));
+		if (minecraft.player != null) {
+			int distance = (int) Math.sqrt(minecraft.player.distanceToSqr(waypoint.x + 0.5, waypoint.y, waypoint.z + 0.5));
+			lines.add(Component.translatable("worldmap.waypoint.distance", distance).withStyle(ChatFormatting.GRAY));
+		}
+		if (WaypointTeleport.allowed(minecraft)) {
+			lines.add(Component.translatable("worldmap.waypoint.hint.teleport").withStyle(ChatFormatting.DARK_GRAY));
+		}
+		lines.add(Component.translatable("worldmap.waypoint.hint").withStyle(ChatFormatting.DARK_GRAY));
+		return lines;
+	}
+
+	@Override
+	public boolean mouseClicked(double mouseX, double mouseY, int button) {
+		if (super.mouseClicked(mouseX, mouseY, button)) return true;
+		if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+			// Maybe a click on a waypoint (to teleport), maybe the start of a drag: told apart on release.
+			pressedWaypoint = WaypointTeleport.allowed(minecraft) ? waypointAt(lastView, mouseX, mouseY) : null;
+			pressX = mouseX;
+			pressY = mouseY;
+			return false;
+		}
+		if (button != GLFW.GLFW_MOUSE_BUTTON_RIGHT) return false;
+		// Right-click: edit the waypoint under the cursor, or drop a new one on the block there.
+		Waypoints.Waypoint waypoint = waypointAt(lastView, mouseX, mouseY);
+		if (waypoint != null) {
+			minecraft.setScreen(WaypointEditScreen.edit(this, waypoint));
+			return true;
+		}
+		Hit hit = pick(lastView, mouseX, mouseY);
+		if (hit != null && Waypoints.INSTANCE.attached()) {
+			minecraft.setScreen(WaypointEditScreen.create(this, hit.pos().getX(), hit.pos().getY() + 1, hit.pos().getZ()));
+			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * Keeps everything on screen in full detail: works out the ground at the middle of the screen
+	 * and how far the screen reaches at this zoom, and has the cache follow.
+	 */
+	private void followView(Matrix4f view) {
+		if (minecraft.level == null) return;
+		Matrix4f inverse = new Matrix4f(view).invert();
+		Vector3f origin = inverse.transformPosition(new Vector3f(width / 2f, height / 2f, 0));
+		Vector3f dir = inverse.transformDirection(new Vector3f(0, 0, -1));
+		if (dir.y >= 0) return;
+		// Where the line through the middle of the screen meets the parchment's level.
+		float t = (MapStore.INSTANCE.paperY() - centerY - origin.y) / dir.y;
+		int x = Mth.floor(origin.x + dir.x * t) + centerX, z = Mth.floor(origin.z + dir.z * t) + centerZ;
+		MapCache.INSTANCE.follow(new ChunkPos(x >> 4, z >> 4), Mth.ceil(reach(scale) / 16) + DETAIL_MARGIN);
+	}
+
+	/** How far the screen reaches from its middle, in blocks, at a zoom: its half-diagonal, with the ground foreshortened to half height by the tilt. */
+	private float reach(float scale) {
+		return (float) Math.sqrt(width * width + 4f * height * height) / 2 / scale;
+	}
+
+	/**
+	 * The farthest zoom: where the whole screen is still within {@link MapCache#MAX_RADIUS} of its
+	 * middle, so everything on screen is always in full detail.
+	 */
+	private float minScale() {
+		return reach(1) / ((MapCache.MAX_RADIUS - DETAIL_MARGIN) * 16f);
+	}
+
+	/**
+	 * The first solid block shown on the map along the line of sight under the cursor (see
+	 * {@link #hoverable}), or null if the line meets the parchment first. The view is orthographic, so that line runs parallel to the
+	 * view direction; it's walked block by block from the top of the world down.
+	 */
+	@Nullable
+	private Hit pick(Matrix4f view, double mouseX, double mouseY) {
+		if (hoverView == null || minecraft.level == null) return null;
+		Matrix4f inverse = new Matrix4f(view).invert();
+		Vector3f origin = inverse.transformPosition(new Vector3f((float) mouseX, (float) mouseY, 0));
+		Vector3f dir = inverse.transformDirection(new Vector3f(0, 0, -1)).normalize();
+		if (dir.y >= 0) return null;
+
+		// Start where the line enters the top of the world.
+		double top = minecraft.level.getMaxBuildHeight() - 1e-3;
+		double t = (top - (origin.y + centerY)) / dir.y;
+		double x = origin.x + centerX + dir.x * t, y = top, z = origin.z + centerZ + dir.z * t;
+
+		// Step through the blocks the line crosses (Amanatides & Woo).
+		int ix = Mth.floor(x), iy = Mth.floor(y), iz = Mth.floor(z);
+		int sx = dir.x > 0 ? 1 : -1, sy = -1, sz = dir.z > 0 ? 1 : -1;
+		double dx = Math.abs(dir.x), dy = Math.abs(dir.y), dz = Math.abs(dir.z);
+		double nextX = dx == 0 ? Double.MAX_VALUE : (sx > 0 ? ix + 1 - x : x - ix) / dx;
+		double nextY = (y - iy) / dy;
+		double nextZ = dz == 0 ? Double.MAX_VALUE : (sz > 0 ? iz + 1 - z : z - iz) / dz;
+		double stepX = dx == 0 ? Double.MAX_VALUE : 1 / dx, stepY = 1 / dy, stepZ = dz == 0 ? Double.MAX_VALUE : 1 / dz;
+
+		int bottom = minecraft.level.getMinBuildHeight();
+		int paperY = MapStore.INSTANCE.paperY();
+		hoverView.invalidate();
+		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+		for (int i = 0; i < MAX_PICK_STEPS && iy >= bottom; i++) {
+			// Parchment covers columns not shown (torn or unexplored): nothing to hit there above the
+			// sheet, and the sheet itself stops the line.
+			boolean covered = !hoverView.shown(ix, iz);
+			if (covered && iy < paperY) return null;
+			BlockState state = covered ? null : hoverView.getBlockState(pos.set(ix, iy, iz));
+			if (state != null && hoverable(state, pos)) return new Hit(pos.immutable(), state);
+			if (nextX < nextY && nextX < nextZ) {
+				ix += sx;
+				nextX += stepX;
+			} else if (nextY < nextZ) {
+				iy += sy;
+				nextY += stepY;
+			} else {
+				iz += sz;
+				nextZ += stepZ;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Whether hovering stops at a block: solid ones (anything with a collision shape) and water,
+	 * not air or what's walked through, like grass, flowers, saplings and torches.
+	 */
+	private boolean hoverable(BlockState state, BlockPos pos) {
+		if (state.isAir()) return false;
+		if (!state.getFluidState().isEmpty()) return true;
+		return hoverView != null && !state.getCollisionShape(hoverView, pos).isEmpty();
+	}
+
+	/** A translucent sheet over the top of the hovered block. */
+	private void drawHighlight(GuiGraphics g, Matrix4f view, BlockPos pos) {
+		float x0 = pos.getX() - centerX, y = pos.getY() + 1 - centerY, z0 = pos.getZ() - centerZ;
+		Vector3f a = view.transformPosition(new Vector3f(x0, y, z0));
+		Vector3f b = view.transformPosition(new Vector3f(x0, y, z0 + 1));
+		Vector3f c = view.transformPosition(new Vector3f(x0 + 1, y, z0 + 1));
+		Vector3f d = view.transformPosition(new Vector3f(x0 + 1, y, z0));
+		Matrix4f pose = g.pose().last().pose();
+		VertexConsumer vc = g.bufferSource().getBuffer(RenderType.gui());
+		// Both windings: which one faces the screen depends on the view.
+		quad(vc, pose, a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y, HIGHLIGHT);
+		quad(vc, pose, a.x, a.y, d.x, d.y, c.x, c.y, b.x, b.y, HIGHLIGHT);
+		g.flush();
+	}
+
+	/**
+	 * Whether coordinates are kept out of sight: with the Reduced Debug Info game rule (or the
+	 * accessibility option), as F3 hides them, so the map can't be used to get around it.
+	 */
+	static boolean coordinatesHidden() {
+		LocalPlayer player = Minecraft.getInstance().player;
+		return player != null && player.isReducedDebugInfo();
+	}
+
+	private List<Component> describe(Hit hit) {
+		List<Component> lines = new ArrayList<>();
+		lines.add(hit.state().getBlock().getName());
+		BlockPos pos = hit.pos();
+		if (!coordinatesHidden()) lines.add(Component.literal(pos.getX() + ", " + pos.getY() + ", " + pos.getZ()).withStyle(ChatFormatting.GRAY));
+		ResourceKey<Biome> biome = hoverView == null ? null : hoverView.biomeKey(pos.getX(), pos.getZ());
+		if (biome != null) {
+			lines.add(Component.translatable(Util.makeDescriptionId("biome", biome.location())).withStyle(ChatFormatting.GRAY));
+		}
+		return lines;
+	}
+
+	/** One line of numbers for tuning: frame rate, draw calls, and what the map holds. */
+	private void drawStats(GuiGraphics g) {
+		MapCache cache = MapCache.INSTANCE;
+		String line = String.format(java.util.Locale.ROOT,
+				"%d fps · %d draws · %d detailed (%.0f MB) · %d low-detail regions · %d pending · %d remembered",
+				minecraft.getFps(), drawCalls, cache.meshes().size(), cache.meshBytes() / 1048576.0, cache.overview().regions(),
+				cache.pending(), MapStore.INSTANCE.size());
+		g.drawString(font, line, 6, height - 14, MapStore.INSTANCE.layer() == CaveCapture.SURFACE ? INK : CHALK, false);
+	}
+
+	private void inkCentered(GuiGraphics g, Component text, int y, int color) {
+		g.drawString(font, text, (width - font.width(text)) / 2, y, color, false);
 	}
 
 	/** World (relative to the center block) to GUI pixels, with depth growing toward the viewer. */
 	private Matrix4f viewMatrix() {
-		float yaw = (float) Math.toRadians(-45 + 90 * rotation);
+		float yaw = (float) Math.toRadians(-45);
 		return new Matrix4f()
 				.translate(width / 2f + panX, height / 2f + panY, 0)
 				.scale(scale, -scale, scale)
@@ -96,7 +459,8 @@ public class WorldMapScreen extends Screen {
 	}
 
 	private void drawTerrain(Matrix4f view) {
-		float depth = scale * 4096;
+		// Deep enough for the whole explored world and the parchment around it.
+		float depth = scale * 65536;
 		Matrix4f projection = new Matrix4f().setOrtho(0, width, height, 0, -depth, depth);
 		ShaderInstance shader = GameRenderer.getPositionTexColorShader();
 
@@ -109,25 +473,40 @@ public class WorldMapScreen extends Screen {
 		RenderSystem.setShaderTexture(0, MiniAtlas.texture());
 
 		Matrix4f model = new Matrix4f();
-		Vector3f corner = new Vector3f();
+		// One shader set-up for all the chunks; between them only the model-view matrix changes.
+		drawCalls = 0;
+		// Zoomed out past where single blocks show, low detail looks the same and costs a handful of draws.
+		Batch.begin(shader, projection);
 		for (ChunkMesh mesh : MapCache.INSTANCE.meshes()) {
-			if (mesh.opaque != null && chunkModel(view, mesh, model, corner)) {
-				mesh.opaque.bind();
-				mesh.opaque.drawWithShader(model, projection, shader);
+			if (mesh.opaque != null && chunkModel(view, mesh, model)) {
+				Batch.draw(shader, mesh.opaque, model);
+				drawCalls++;
 			}
 		}
+		Batch.end(shader);
+
+		// Low detail stands in only for chunks whose detailed mesh is still being built.
+		MapCache.INSTANCE.overview().draw(view, projection, shader, centerX, centerY, centerZ);
+
+		// The parchment over everything unexplored, with its holes torn where land has been mapped.
+		MapCache.INSTANCE.paper().draw(view, projection, shader, centerX, centerY, centerZ);
+		RenderSystem.setShaderTexture(0, MiniAtlas.texture());
 
 		// Water, ice and stained glass after everything opaque, blended and without hiding what's behind them.
 		RenderSystem.enableBlend();
 		RenderSystem.defaultBlendFunc();
 		RenderSystem.depthMask(false);
+		Batch.begin(shader, projection);
 		for (ChunkMesh mesh : MapCache.INSTANCE.meshes()) {
-			if (mesh.translucent != null && chunkModel(view, mesh, model, corner)) {
-				mesh.translucent.bind();
-				mesh.translucent.drawWithShader(model, projection, shader);
+			if (mesh.translucent != null && chunkModel(view, mesh, model)) {
+				Batch.draw(shader, mesh.translucent, model);
+				drawCalls++;
 			}
 		}
-		VertexBuffer.unbind();
+		Batch.end(shader);
+
+		// Fog over the paper, after the land so land rising above it hides it.
+		MapCache.INSTANCE.paper().drawMist(view, projection, shader, centerX, centerY, centerZ);
 
 		RenderSystem.depthMask(true);
 		RenderSystem.disableBlend();
@@ -136,40 +515,91 @@ public class WorldMapScreen extends Screen {
 		RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
 	}
 
-	/** Sets {@code model} to the mesh's model-view matrix; false if the chunk is entirely off screen. */
-	private boolean chunkModel(Matrix4f view, ChunkMesh mesh, Matrix4f model, Vector3f corner) {
+	/**
+	 * Sets {@code model} to the mesh's model-view matrix; false if the chunk is entirely off screen.
+	 */
+	private boolean chunkModel(Matrix4f view, ChunkMesh mesh, Matrix4f model) {
+		// The chunk's box on screen, from its middle and half-sizes: the view is linear, so a few
+		// multiplications instead of projecting all eight corners.
+		float hx = 8, hy = (mesh.maxY - mesh.minY) / 2f, hz = 8;
+		float x = mesh.chunkX * 16 + hx - centerX, y = mesh.minY + hy - centerY, z = mesh.chunkZ * 16 + hz - centerZ;
+		float sx = view.m00() * x + view.m10() * y + view.m20() * z + view.m30();
+		float sy = view.m01() * x + view.m11() * y + view.m21() * z + view.m31();
+		float ex = Math.abs(view.m00()) * hx + Math.abs(view.m10()) * hy + Math.abs(view.m20()) * hz;
+		float ey = Math.abs(view.m01()) * hx + Math.abs(view.m11()) * hy + Math.abs(view.m21()) * hz;
+		if (sx + ex < 0 || sx - ex > width || sy + ey < 0 || sy - ey > height) return false;
 		view.translate(mesh.chunkX * 16 - centerX, -centerY, mesh.chunkZ * 16 - centerZ, model);
-		float minX = Float.MAX_VALUE, minY = Float.MAX_VALUE, maxX = -Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
-		for (int c = 0; c < 8; c++) {
-			model.transformPosition(corner.set((c & 1) * 16, (c & 2) == 0 ? mesh.minY : mesh.maxY, (c & 4) == 0 ? 0 : 16));
-			minX = Math.min(minX, corner.x);
-			maxX = Math.max(maxX, corner.x);
-			minY = Math.min(minY, corner.y);
-			maxY = Math.max(maxY, corner.y);
+		return true;
+	}
+
+	/**
+	 * Where a player is drawn on the map: on the column they're over, not in the air; when flying or
+	 * falling, dropped to the surface below. Under trees or underground the surface is above them, so
+	 * their feet are kept.
+	 */
+	private Vector3f playerOnMap(Matrix4f view, net.minecraft.world.entity.player.Player player, float partialTick) {
+		double x = Mth.lerp(partialTick, player.xo, player.getX());
+		double y = Mth.lerp(partialTick, player.yo, player.getY());
+		double z = Mth.lerp(partialTick, player.zo, player.getZ());
+		int surface = minecraft.level.getHeight(Heightmap.Types.MOTION_BLOCKING, Mth.floor(x), Mth.floor(z));
+		y = Math.min(y, surface);
+		return view.transformPosition(new Vector3f((float) (x - centerX), (float) (y - centerY), (float) (z - centerZ)));
+	}
+
+	/**
+	 * Every other player the game knows of nearby (as a vanilla map shows the players near it), as
+	 * their skin's face, the way the player list shows them. Players hidden from this one (invisible,
+	 * or spectating while this one isn't) are left out.
+	 *
+	 * @return the one under the cursor at ({@code mouseX}, {@code mouseY}), if any; none when mouseX is negative
+	 */
+	@Nullable
+	private net.minecraft.client.player.AbstractClientPlayer drawOtherPlayers(GuiGraphics g, Matrix4f view, float partialTick, int mouseX, int mouseY) {
+		LocalPlayer self = minecraft.player;
+		if (self == null) return null;
+		net.minecraft.client.player.AbstractClientPlayer hovered = null;
+		float bestDistance = OTHER_PLAYER_SIZE * OTHER_PLAYER_SIZE / 4f;
+		for (net.minecraft.client.player.AbstractClientPlayer other : minecraft.level.players()) {
+			if (other == self || other.isInvisibleTo(self) || other.isSpectator() && !self.isSpectator()) continue;
+			Vector3f at = playerOnMap(view, other, partialTick);
+			int half = OTHER_PLAYER_SIZE / 2;
+			net.minecraft.client.gui.components.PlayerFaceRenderer.draw(g, other.getSkin(), Math.round(at.x) - half, Math.round(at.y) - half,
+					OTHER_PLAYER_SIZE);
+			float dx = mouseX - at.x, dy = mouseY - at.y;
+			if (mouseX >= 0 && dx * dx + dy * dy < bestDistance) {
+				bestDistance = dx * dx + dy * dy;
+				hovered = other;
+			}
 		}
-		return maxX >= 0 && minX <= width && maxY >= 0 && minY <= height;
+		return hovered;
+	}
+
+	private List<Component> describe(net.minecraft.client.player.AbstractClientPlayer other) {
+		List<Component> lines = new ArrayList<>();
+		lines.add(other.getDisplayName());
+		int distance = (int) Math.sqrt(minecraft.player.distanceToSqr(other));
+		lines.add(Component.translatable("worldmap.waypoint.distance", distance).withStyle(ChatFormatting.GRAY));
+		return lines;
 	}
 
 	private void drawPlayer(GuiGraphics g, Matrix4f view, float partialTick) {
 		LocalPlayer player = minecraft.player;
 		if (player == null) return;
-		double x = Mth.lerp(partialTick, player.xo, player.getX());
-		double y = Mth.lerp(partialTick, player.yo, player.getY());
-		double z = Mth.lerp(partialTick, player.zo, player.getZ());
-		// Pin the column the player is over, not the air: when flying or falling, drop to the surface
-		// below. Under trees or underground the surface is above the player, so keep their feet.
-		int surface = minecraft.level.getHeight(Heightmap.Types.MOTION_BLOCKING, Mth.floor(x), Mth.floor(z));
-		y = Math.min(y, surface);
-		Vector3f at = view.transformPosition(new Vector3f((float) (x - centerX), (float) (y - centerY), (float) (z - centerZ)));
-		float px = at.x, py = at.y;
+		Vector3f at = playerOnMap(view, player, partialTick);
 
-		Matrix4f pose = g.pose().last().pose();
-		VertexConsumer vc = g.bufferSource().getBuffer(RenderType.gui());
-		// A pin: white outline, red fill, pointing down at the player's feet. Counter-clockwise on screen.
-		quad(vc, pose, px, py - 13, px - 6, py - 7, px, py + 1, px + 6, py - 7, 0xFFFFFFFF);
-		quad(vc, pose, px, py - 11, px - 4, py - 7, px, py - 2, px + 4, py - 7, 0xFFE03C31);
-		g.flush();
+		// Which way the player faces, on screen: their look direction along the ground, through the camera.
+		float yaw = (float) Math.toRadians(player.getViewYRot(partialTick));
+		Vector3f facing = view.transformDirection(new Vector3f(-Mth.sin(yaw), 0, Mth.cos(yaw)));
+		float angle = (float) Math.atan2(facing.y, facing.x) + Mth.HALF_PI; // the texture's arrow points up
+
+		// The arrow from the game's own maps, turned to match.
+		g.pose().pushPose();
+		g.pose().translate(at.x, at.y, 0);
+		g.pose().mulPose(com.mojang.math.Axis.ZP.rotation(angle));
+		g.blit(PLAYER_ARROW, -PLAYER_SIZE / 2, -PLAYER_SIZE / 2, PLAYER_SIZE, PLAYER_SIZE, 0, 0, 8, 8, 8, 8);
+		g.pose().popPose();
 	}
+
 
 	private static void quad(VertexConsumer vc, Matrix4f pose, float x1, float y1, float x2, float y2, float x3, float y3,
 			float x4, float y4, int argb) {
@@ -177,6 +607,23 @@ public class WorldMapScreen extends Screen {
 		vc.addVertex(pose, x2, y2, 0).setColor(argb);
 		vc.addVertex(pose, x3, y3, 0).setColor(argb);
 		vc.addVertex(pose, x4, y4, 0).setColor(argb);
+	}
+
+	/** How far the mouse may move between press and release for it to count as a click, not a drag. */
+	private static final double CLICK_SLOP = 4;
+
+	@Override
+	public boolean mouseReleased(double mouseX, double mouseY, int button) {
+		Waypoints.Waypoint pressed = pressedWaypoint;
+		pressedWaypoint = null;
+		if (button == GLFW.GLFW_MOUSE_BUTTON_LEFT && pressed != null && Math.hypot(mouseX - pressX, mouseY - pressY) <= CLICK_SLOP
+				&& WaypointTeleport.allowed(minecraft)) {
+			// Clicked a waypoint, in creative or with cheats: go there, and close the map to see it.
+			WaypointTeleport.teleport(minecraft, pressed);
+			onClose();
+			return true;
+		}
+		return super.mouseReleased(mouseX, mouseY, button);
 	}
 
 	@Override
@@ -191,7 +638,7 @@ public class WorldMapScreen extends Screen {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-		float newScale = Mth.clamp(scale * (float) Math.pow(1.2, scrollY), MIN_SCALE, MAX_SCALE);
+		float newScale = Mth.clamp(scale * (float) Math.pow(1.2, scrollY), Math.min(minScale(), MAX_SCALE), MAX_SCALE);
 		// Zoom about the cursor: the point under it stays put.
 		float ratio = newScale / scale;
 		float cx = width / 2f, cy = height / 2f;
@@ -207,9 +654,12 @@ public class WorldMapScreen extends Screen {
 			onClose();
 			return true;
 		}
-		if (keyCode == GLFW.GLFW_KEY_Q || keyCode == GLFW.GLFW_KEY_E) {
-			// Turn about the center block, keeping it where it is on screen.
-			rotation = Math.floorMod(rotation + (keyCode == GLFW.GLFW_KEY_E ? 1 : -1), 4);
+		if (keyCode == GLFW.GLFW_KEY_W) {
+			openWaypoints();
+			return true;
+		}
+		if (keyCode == GLFW.GLFW_KEY_F3) {
+			stats = !stats;
 			return true;
 		}
 		return super.keyPressed(keyCode, scanCode, modifiers);

@@ -7,6 +7,8 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
 import net.minecraft.client.KeyMapping;
@@ -19,17 +21,40 @@ import org.lwjgl.glfw.GLFW;
 public class WorldMap implements ClientModInitializer {
 	static final KeyMapping OPEN = new KeyMapping("key.worldmap.open", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_M,
 			"key.categories.worldmap");
+	static final KeyMapping ADD_WAYPOINT = new KeyMapping("key.worldmap.waypoint", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_B,
+			"key.categories.worldmap");
+	/** Whether the player was dead last tick, to drop a death waypoint once per death. */
+	private static boolean wasDead;
 
 	@Override
 	public void onInitializeClient() {
 		KeyBindingHelper.registerKeyBinding(OPEN);
+		KeyBindingHelper.registerKeyBinding(ADD_WAYPOINT);
+		WorldRenderEvents.LAST.register(WaypointLabels::render);
+		HudRenderCallback.EVENT.register(CompassHud::render);
+		BannerWaypoints.register();
+		// Teleports to waypoints happen without a word in chat.
+		net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.ALLOW_GAME.register(WaypointTeleport::allowMessage);
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			MapStore.INSTANCE.tick(client);
+			MapCache.INSTANCE.tick(client);
 			while (OPEN.consumeClick()) {
 				if (client.screen == null && client.level != null) client.setScreen(new WorldMapScreen());
 			}
+			while (ADD_WAYPOINT.consumeClick()) {
+				if (client.screen == null && client.player != null && Waypoints.INSTANCE.attached()) {
+					client.setScreen(WaypointEditScreen.create(null, client.player.getBlockX(), client.player.getBlockY(), client.player.getBlockZ()));
+				}
+			}
+			// Mark where the player died, once per death.
+			boolean dead = client.player != null && client.player.isDeadOrDying();
+			if (dead && !wasDead && Waypoints.INSTANCE.attached() && Settings.INSTANCE.deathWaypoints) {
+				Waypoints.INSTANCE.addDeath(client.player.getBlockX(), client.player.getBlockY(), client.player.getBlockZ());
+			}
+			wasDead = dead;
 		});
-		// Remember each chunk as it was when it unloads, and save everything when the game closes.
+		// Remember chunks as they load and as they were when they unload; save everything when the game closes.
+		ClientChunkEvents.CHUNK_LOAD.register(MapStore.INSTANCE::onChunkLoad);
 		ClientChunkEvents.CHUNK_UNLOAD.register(MapStore.INSTANCE::onChunkUnload);
 		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> MapStore.INSTANCE.shutdown());
 		// Free the map's GPU buffers when leaving a world.
@@ -44,6 +69,8 @@ public class WorldMap implements ClientModInitializer {
 			@Override
 			public void onResourceManagerReload(ResourceManager manager) {
 				BlockPalette.clear();
+				PaperTexture.reset();
+				BannerMarker.reset();
 				MapCache.INSTANCE.clear();
 			}
 		});

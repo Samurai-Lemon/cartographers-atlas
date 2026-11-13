@@ -13,14 +13,17 @@ final class ChunkMesh implements AutoCloseable {
 	final int minY, maxY;
 	@Nullable final VertexBuffer opaque;
 	@Nullable final VertexBuffer translucent;
+	/** Bytes of vertex data on the GPU, for the stats line. */
+	final int bytes;
 
-	ChunkMesh(int chunkX, int chunkZ, int minY, int maxY, @Nullable VertexBuffer opaque, @Nullable VertexBuffer translucent) {
+	ChunkMesh(int chunkX, int chunkZ, int minY, int maxY, @Nullable VertexBuffer opaque, @Nullable VertexBuffer translucent, int bytes) {
 		this.chunkX = chunkX;
 		this.chunkZ = chunkZ;
 		this.minY = minY;
 		this.maxY = maxY;
 		this.opaque = opaque;
 		this.translucent = translucent;
+		this.bytes = bytes;
 	}
 
 	@Override

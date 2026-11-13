@@ -14,11 +14,12 @@ import java.util.Map;
  * A small texture holding every block sprite the map uses, shrunk to {@link #TILE}x{@link #TILE}
  * texels, for a chunky pixel-art look at a fraction of the detail. Slot 0 is plain white, for faces
  * colored only by their vertices. Mipmapped down to one texel per tile, so it doesn't shimmer when
- * zoomed out. Render thread only.
+ * zoomed out. Tiles may be added from any thread; the texture is uploaded on the render thread.
  */
 final class MiniAtlas {
 	static final int TILE = 4;
-	private static final int SIZE = 256;
+	/** Texels across: room for 128 x 128 = 16384 sprites, enough for big modpacks. */
+	private static final int SIZE = 512;
 	private static final int PER_ROW = SIZE / TILE;
 	private static final int SLOTS = PER_ROW * PER_ROW;
 	/** Mip levels below the base: 4x4 → 2x2 → 1x1 per tile. */
@@ -40,7 +41,7 @@ final class MiniAtlas {
 	}
 
 	/** The sprite's tile, adding it on first use; slot 0 (white) once the atlas is full. */
-	static int slot(SpriteContents sprite) {
+	static synchronized int slot(SpriteContents sprite) {
 		Integer slot = SLOT_BY_SPRITE.get(sprite);
 		if (slot != null) return slot;
 		slot = used < SLOTS ? used++ : 0;
@@ -57,8 +58,14 @@ final class MiniAtlas {
 		return ((slot / PER_ROW) * TILE + TILE * frac) / SIZE + INSET * (1 - 2 * frac);
 	}
 
+	/** The tile's average color as RGB: its smallest mip level, one texel per tile. */
+	static synchronized int averageColor(int slot) {
+		int abgr = LEVELS[MAX_LEVEL].getPixelRGBA(slot % PER_ROW, slot / PER_ROW);
+		return (abgr & 0xFF) << 16 | (abgr & 0xFF00) | (abgr >> 16) & 0xFF;
+	}
+
 	/** Uploads pending changes and returns the GL texture id. */
-	static int texture() {
+	static synchronized int texture() {
 		if (textureId == -1) {
 			textureId = TextureUtil.generateTextureId();
 			TextureUtil.prepareImage(textureId, MAX_LEVEL, SIZE, SIZE);
@@ -79,7 +86,7 @@ final class MiniAtlas {
 	}
 
 	/** Forgets every tile; sprites may have changed. */
-	static void reset() {
+	static synchronized void reset() {
 		SLOT_BY_SPRITE.clear();
 		for (NativeImage level : LEVELS) level.fillRect(0, 0, level.getWidth(), level.getHeight(), 0);
 		for (int l = 0; l <= MAX_LEVEL; l++) {
