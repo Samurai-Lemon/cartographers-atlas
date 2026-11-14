@@ -6,6 +6,7 @@
 	"description": "A full-screen map of the world you've explored, drawn as an isometric 3D model.",
 	"authors": ["Samurai-Lemon"],
 	"license": "MIT",
+	"icon": "assets/cartographers_atlas/icon.png",
 	"environment": "client",
 	"accessWidener": "cartographers_atlas.accesswidener",
 	"entrypoints": {
