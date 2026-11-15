@@ -46,7 +46,6 @@ public class WorldMapScreen extends Screen {
 	private static final float MAX_SCALE = 48f;
 	private static final int BACKGROUND = 0xFF15161C;
 	private static final int HIGHLIGHT = 0x60FFFFFF;
-	private static final int INK = 0xFF3B2A17, CHALK = 0xFFD8D0C0;
 	/** The player's marker: the arrow from the game's own maps, and its size on screen. */
 	private static final net.minecraft.resources.ResourceLocation PLAYER_ARROW =
 			net.minecraft.resources.ResourceLocation.withDefaultNamespace("textures/map/decorations/player.png");
@@ -190,18 +189,22 @@ public class WorldMapScreen extends Screen {
 		if (hoveredPlayer != null) hit = null;
 		drawPlayer(g, view, tickDelta);
 
-		// Dark ink, no shadow: the text sits on parchment.
-		// On a cave layer the text sits on dark rock instead: pale, like chalk.
+		// The title, and on a cave layer its heights: in the same F3-style strip as the position.
 		int layer = MapStore.INSTANCE.layer();
-		int ink = layer == CaveCapture.SURFACE ? INK : CHALK;
-		inkCentered(g, title, 10, ink);
+		labelCentered(g, title, 10);
 		if (layer != CaveCapture.SURFACE) {
 			// Under a ceiling it's always a slice of the one big cave: just its heights.
 			String key = minecraft.level.dimensionType().hasCeiling() ? "cartographers_atlas.layer.slice" : "cartographers_atlas.layer.caves";
-			inkCentered(g, Component.translatable(key, layer * CaveCapture.LAYER_HEIGHT,
-					layer * CaveCapture.LAYER_HEIGHT + CaveCapture.LAYER_HEIGHT - 1), 22, ink);
+			labelCentered(g, Component.translatable(key, layer * CaveCapture.LAYER_HEIGHT,
+					layer * CaveCapture.LAYER_HEIGHT + CaveCapture.LAYER_HEIGHT - 1), 22);
 		}
-		if (stats) drawStats(g);
+		// The player's position, bottom left (not with Reduced Debug Info, as F3 hides it then).
+		boolean showPosition = minecraft.player != null && !coordinatesHidden();
+		if (showPosition) {
+			BlockPos at = minecraft.player.blockPosition();
+			debugLine(g, Component.translatable("cartographers_atlas.position", at.getX(), at.getY(), at.getZ()), height - 14);
+		}
+		if (stats) drawStats(g, showPosition ? height - 26 : height - 14);
 		if (hoveredWaypoint != null) g.renderComponentTooltip(font, describe(hoveredWaypoint), mouseX, mouseY);
 		else if (hoveredPlayer != null) g.renderComponentTooltip(font, describe(hoveredPlayer), mouseX, mouseY);
 		else if (hit != null && Settings.INSTANCE.blockInfo) g.renderComponentTooltip(font, describe(hit), mouseX, mouseY);
@@ -457,18 +460,31 @@ public class WorldMapScreen extends Screen {
 	}
 
 	/** One line of numbers for tuning: frame rate, draw calls, and what the map holds. */
-	private void drawStats(GuiGraphics g) {
+	private void drawStats(GuiGraphics g, int y) {
 		MapCache cache = MapCache.INSTANCE;
 		String line = String.format(java.util.Locale.ROOT,
 				"%d fps · %d draws · %d detailed (%.0f MB) · %d low-detail regions · %d pending · %d remembered",
 				minecraft.getFps(), drawCalls, cache.meshes().size(), cache.meshBytes() / 1048576.0, cache.overview().regions(),
 				cache.pending(), MapStore.INSTANCE.size());
-		g.drawString(font, line, 6, height - 14, MapStore.INSTANCE.layer() == CaveCapture.SURFACE ? INK : CHALK, false);
+		debugLine(g, Component.literal(line), y);
 	}
 
-	private void inkCentered(GuiGraphics g, Component text, int y, int color) {
-		g.drawString(font, text, (width - font.width(text)) / 2, y, color, false);
+	/** A line of text at the bottom left, in the strip {@link #label} draws. */
+	private void debugLine(GuiGraphics g, Component text, int y) {
+		label(g, text, 6, y);
 	}
+
+	/** Text as F3 draws its lines: light, on a translucent grey strip, so it reads over any land. */
+	private void label(GuiGraphics g, Component text, int x, int y) {
+		g.fill(x - 2, y - 1, x + font.width(text) + 2, y + font.lineHeight - 1, 0x90505050);
+		g.drawString(font, text, x, y, 0xFFE0E0E0, false);
+	}
+
+	/** A line of text centered across the screen, in the strip {@link #label} draws. */
+	private void labelCentered(GuiGraphics g, Component text, int y) {
+		label(g, text, (width - font.width(text)) / 2, y);
+	}
+
 
 	/** World (relative to the center block) to GUI pixels, with depth growing toward the viewer. */
 	private Matrix4f viewMatrix() {

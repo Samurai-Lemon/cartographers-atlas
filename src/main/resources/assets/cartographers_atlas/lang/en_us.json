@@ -2,6 +2,7 @@
 	"key.categories.cartographers_atlas": "Cartographer's Atlas",
 	"key.cartographers_atlas.open": "Open World Map",
 	"cartographers_atlas.screen.title": "World Map",
+	"cartographers_atlas.position": "X: %s  Y: %s  Z: %s",
 	"key.cartographers_atlas.waypoint": "Add Waypoint Here",
 	"key.cartographers_atlas.waypoints": "Open Waypoints",
 	"cartographers_atlas.waypoint.new": "New Waypoint",
