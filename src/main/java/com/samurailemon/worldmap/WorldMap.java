@@ -36,6 +36,7 @@ public class WorldMap implements ClientModInitializer {
 		WorldRenderEvents.LAST.register(WaypointLabels::render);
 		HudRenderCallback.EVENT.register(CompassHud::render);
 		BannerWaypoints.register();
+		WaypointApi.register();
 		// Teleports to waypoints happen without a word in chat.
 		net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.ALLOW_GAME.register(WaypointTeleport::allowMessage);
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {

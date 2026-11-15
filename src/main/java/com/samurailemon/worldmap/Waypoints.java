@@ -53,6 +53,8 @@ final class Waypoints {
 		boolean death;
 		/** Added by using a filled map on a banner here ({@link BannerWaypoints}); doing it again removes it. */
 		boolean banner;
+		/** The mod that added it through {@link WaypointApi}, such as "pilgrims_signpost"; null if none did. */
+		@Nullable String source;
 
 		Waypoint() {}
 
