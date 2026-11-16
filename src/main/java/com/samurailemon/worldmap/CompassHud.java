@@ -110,9 +110,13 @@ final class CompassHud {
 			}
 			float offset = Mth.wrapDegrees((float) Math.toDegrees(Math.atan2(dx, -dz)) - heading);
 			int x = stripX(offset, middle);
+			net.minecraft.resources.ResourceLocation icon = waypoint.iconTexture();
 			if (waypoint.death) {
 				int s = WorldMapScreen.DEATH_PIXELS;
 				g.blit(WorldMapScreen.DEATH_MARKER, x - s / 2, y - s / 2, s, s, 0, 0, s, s, s, s);
+			} else if (icon != null) {
+				// The adding mod's own marker, as big as the banner.
+				g.blit(icon, x - BANNER_SIZE / 2, y - BANNER_SIZE / 2, BANNER_SIZE, BANNER_SIZE, 0, 0, 1, 1, 1, 1);
 			} else {
 				// As on the map: the banner, its cloth the waypoint's color.
 				int rgb = WorldMapScreen.markerColor(waypoint.color);

@@ -55,8 +55,31 @@ final class Waypoints {
 		boolean banner;
 		/** The mod that added it through {@link WaypointApi}, such as "pilgrims_signpost"; null if none did. */
 		@Nullable String source;
+		/**
+		 * The texture its marker is drawn with instead of the banner, such as
+		 * "pilgrims_signpost:textures/map/signpost_marker.png"; null for the banner. Given by the mod
+		 * that added it ({@link WaypointApi}).
+		 */
+		@Nullable String icon;
+		/** {@link #icon}, parsed once. Not saved. */
+		private transient net.minecraft.resources.@Nullable ResourceLocation iconTexture;
+		private transient boolean iconParsed;
 
 		Waypoint() {}
+
+		/** The texture to draw its marker with instead of the banner, or null for the banner. */
+		net.minecraft.resources.@Nullable ResourceLocation iconTexture() {
+			if (!iconParsed) {
+				iconTexture = icon == null || death ? null : net.minecraft.resources.ResourceLocation.tryParse(icon);
+				iconParsed = true;
+			}
+			return iconTexture;
+		}
+
+		void setIcon(@Nullable String icon) {
+			this.icon = icon;
+			iconParsed = false;
+		}
 
 		Waypoint(String name, int x, int y, int z, int color) {
 			this.name = name;

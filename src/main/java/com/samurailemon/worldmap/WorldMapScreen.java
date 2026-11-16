@@ -62,7 +62,8 @@ public class WorldMapScreen extends Screen {
 	/**
 	 * Waypoint markers: the game's own white banner map marker tinted with the waypoint's color, its
 	 * frame a darker shade of it ({@link BannerMarker}); and for deaths the mod's own small red X,
-	 * outlined in a darker red to match. Drawn at twice their pixels, three times when hovered.
+	 * outlined in a darker red to match. A waypoint another mod added may have its own marker instead
+	 * of the banner ({@link Waypoints.Waypoint#icon}), drawn as big and standing as the banner does. Drawn at twice their pixels, three times when hovered.
 	 */
 	private static final int MARKER_SCALE = 2, MARKER_SCALE_HOVERED = 3, BANNER_PIXELS = 8;
 	static final net.minecraft.resources.ResourceLocation DEATH_MARKER =
@@ -268,10 +269,15 @@ public class WorldMapScreen extends Screen {
 		Vector3f at = screenPos(view, waypoint);
 		g.pose().pushPose();
 		g.pose().translate(Math.round(at.x), Math.round(at.y), 0);
+		net.minecraft.resources.ResourceLocation icon = waypoint.iconTexture();
 		if (waypoint.death) {
 			// The X, centered on the spot.
 			int size = DEATH_PIXELS * scale;
 			g.blit(DEATH_MARKER, -size / 2, -size / 2, size, size, 0, 0, DEATH_PIXELS, DEATH_PIXELS, DEATH_PIXELS, DEATH_PIXELS);
+		} else if (icon != null) {
+			// The adding mod's own marker, standing on the spot as the banner would.
+			int size = BANNER_PIXELS * scale;
+			g.blit(icon, -size / 2, -size, size, size, 0, 0, 1, 1, 1, 1);
 		} else {
 			int size = BANNER_PIXELS * scale;
 			int rgb = markerColor(waypoint.color);

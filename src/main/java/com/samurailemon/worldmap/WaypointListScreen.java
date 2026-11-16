@@ -237,8 +237,14 @@ final class WaypointListScreen extends Screen {
 		@Override
 		public void renderString(GuiGraphics g, Font font, int color) {
 			int x = getX(), y = getY();
-			g.fill(x + 5, y + 5, x + 15, y + 15, 0xFF000000);
-			g.fill(x + 6, y + 6, x + 14, y + 14, 0xFF000000 | waypoint.color);
+			net.minecraft.resources.ResourceLocation icon = waypoint.iconTexture();
+			if (icon != null) {
+				// The adding mod's own marker (such as a signpost), 8 pixels square, where the color square sits.
+				g.blit(icon, x + 6, y + 6, 8, 8, 0, 0, 1, 1, 1, 1);
+			} else {
+				g.fill(x + 5, y + 5, x + 15, y + 15, 0xFF000000);
+				g.fill(x + 6, y + 6, x + 14, y + 14, 0xFF000000 | waypoint.color);
+			}
 			Player player = minecraft.player;
 			String distance = player == null ? "" : distance(player, waypoint) + " m";
 			int distanceWidth = font.width(distance);

@@ -127,12 +127,16 @@ final class WaypointLabels {
 				== net.minecraft.world.phys.HitResult.Type.MISS;
 	}
 
-	/** The waypoint's map marker, one unit tall and centered: the death X, or the banner in its color. */
+	/** The waypoint's map marker, one unit tall and centered: the death X, the adding mod's own marker, or the banner in its color. */
 	private static void drawMarker(Matrix4f matrix, MultiBufferSource buffers, Waypoints.Waypoint waypoint) {
 		ResourceLocation texture;
 		int argb;
+		ResourceLocation icon = waypoint.iconTexture();
 		if (waypoint.death) {
 			texture = WorldMapScreen.DEATH_MARKER;
+			argb = 0xFFFFFFFF;
+		} else if (icon != null) {
+			texture = icon; // The adding mod's own marker, untinted.
 			argb = 0xFFFFFFFF;
 		} else {
 			texture = BannerMarker.texture();
