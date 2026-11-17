@@ -22,6 +22,8 @@ import org.jetbrains.annotations.Nullable;
  * <li>{@code "icon"} (String, optional): a texture to draw the waypoint's marker with instead of
  *     the banner, such as {@code "pilgrims_signpost:textures/map/signpost_marker.png"}; any size,
  *     drawn as the banner is (as big, standing on the spot). Ignored if no resource pack has it.
+ * <li>{@code "color"} (Integer, optional): the waypoint's color as 0xRRGGBB (its name in tooltips,
+ *     its banner). Without it, a new waypoint gets the next of the atlas's colors.
  * </ul>
  * Entries:
  * <ul>
@@ -48,11 +50,12 @@ final class WaypointApi {
 		share.put(SHOW, (Consumer<Map<String, Object>>) WaypointApi::show);
 	}
 
-	private record Request(String source, int x, int y, int z, String name, @Nullable String icon) {
+	private record Request(String source, int x, int y, int z, String name, @Nullable String icon, @Nullable Integer color) {
 		static @Nullable Request of(Map<String, Object> map) {
 			if (map.get("source") instanceof String source && map.get("name") instanceof String name
 					&& map.get("x") instanceof Integer x && map.get("y") instanceof Integer y && map.get("z") instanceof Integer z) {
-				return new Request(source, x, y, z, name, map.get("icon") instanceof String icon ? icon : null);
+				return new Request(source, x, y, z, name, map.get("icon") instanceof String icon ? icon : null,
+						map.get("color") instanceof Integer color ? color & 0xFFFFFF : null);
 			}
 			return null;
 		}
@@ -100,13 +103,17 @@ final class WaypointApi {
 					waypoint.setIcon(icon);
 					changed = true;
 				}
+				if (request.color() != null && waypoint.color != request.color()) {
+					waypoint.color = request.color();
+					changed = true;
+				}
 				if (changed) Waypoints.INSTANCE.changed();
 				return;
 			}
 		}
 		if (!addIfMissing) return;
 		Waypoints.Waypoint waypoint = new Waypoints.Waypoint(request.name(), request.x(), request.y(), request.z(),
-				Waypoints.INSTANCE.nextColor());
+				request.color() != null ? request.color() : Waypoints.INSTANCE.nextColor());
 		waypoint.source = request.source();
 		waypoint.setIcon(request.validIcon());
 		Waypoints.INSTANCE.add(waypoint);
