@@ -291,6 +291,7 @@ final class MapStore {
 		layerSettled = false; // chosen on the first tick with a player, which also reads the regions
 		ticks = 0;
 		Waypoints.INSTANCE.attach(dimensionDir);
+		Paths.INSTANCE.attach(dimensionDir);
 	}
 
 	/** Starts reading every region file saved for this level, so the whole explored map can be shown. */
@@ -316,6 +317,7 @@ final class MapStore {
 		if (level == null) return;
 		save();
 		Waypoints.INSTANCE.detach();
+		Paths.INSTANCE.detach();
 		forgetChunks();
 		justLoaded.clear();
 		level = null;

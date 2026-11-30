@@ -33,7 +33,7 @@ final class SettingsScreen extends Screen {
 	protected void init() {
 		Settings settings = Settings.INSTANCE;
 		rows = 0;
-		panelHeight = FIRST_ROW + 6 * ROW + 6 + 20 + MARGIN;
+		panelHeight = FIRST_ROW + 7 * ROW + 6 + 20 + MARGIN;
 		panelX = (width - PANEL_WIDTH) / 2;
 		panelY = (height - panelHeight) / 2;
 
@@ -69,6 +69,7 @@ final class SettingsScreen extends Screen {
 				}));
 		rows++;
 		toggle("blockInfo", settings.blockInfo, on -> settings.blockInfo = on);
+		toggle("paths", settings.paths, on -> settings.paths = on);
 		addRenderableWidget(CycleButton.<Settings.MapStyle>builder(style -> Component.translatable(
 						"cartographers_atlas.settings.mapStyle." + style.name().toLowerCase(java.util.Locale.ROOT)))
 				.withValues(Settings.MapStyle.values())

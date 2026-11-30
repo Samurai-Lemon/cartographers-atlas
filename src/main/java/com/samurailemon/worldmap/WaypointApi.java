@@ -32,6 +32,9 @@ import org.jetbrains.annotations.Nullable;
  *     so a waypoint the player deleted stays deleted.
  * <li>{@value #SHOW}: opens the map centred on {@code "x"}, {@code "y"}, {@code "z"} (the other
  *     fields aren't needed). Close any open screen first.
+ * <li>{@value #PATH}: draws a dashed path between two of that source's waypoints, at {@code "x"},
+ *     {@code "y"}, {@code "z"} and {@code "toX"}, {@code "toY"}, {@code "toZ"} (Integer; no name
+ *     needed). It shows while both waypoints are there and shown. Adding one again does nothing.
  * </ul>
  * Safe to call from any thread; the work happens on the client thread. Requests that are missing a
  * field, or that come while no world is loaded, are ignored.
@@ -40,6 +43,7 @@ final class WaypointApi {
 	static final String ADD = "cartographers_atlas:add_waypoint";
 	static final String RENAME = "cartographers_atlas:rename_waypoint";
 	static final String SHOW = "cartographers_atlas:show_on_map";
+	static final String PATH = "cartographers_atlas:add_path";
 
 	private WaypointApi() {}
 
@@ -48,6 +52,7 @@ final class WaypointApi {
 		share.put(ADD, (Consumer<Map<String, Object>>) request -> onClientThread(request, true));
 		share.put(RENAME, (Consumer<Map<String, Object>>) request -> onClientThread(request, false));
 		share.put(SHOW, (Consumer<Map<String, Object>>) WaypointApi::show);
+		share.put(PATH, (Consumer<Map<String, Object>>) WaypointApi::path);
 	}
 
 	private record Request(String source, int x, int y, int z, String name, @Nullable String icon, @Nullable Integer color) {
@@ -76,6 +81,17 @@ final class WaypointApi {
 				WorldMapScreen screen = new WorldMapScreen();
 				minecraft.setScreen(screen);
 				screen.centerOn(x + 0.5, y, z + 0.5);
+			});
+		}
+	}
+
+	private static void path(Map<String, Object> map) {
+		if (map.get("source") instanceof String source
+				&& map.get("x") instanceof Integer x && map.get("y") instanceof Integer y && map.get("z") instanceof Integer z
+				&& map.get("toX") instanceof Integer toX && map.get("toY") instanceof Integer toY && map.get("toZ") instanceof Integer toZ) {
+			if (x.equals(toX) && y.equals(toY) && z.equals(toZ)) return;
+			Minecraft.getInstance().execute(() -> {
+				if (Paths.INSTANCE.attached()) Paths.INSTANCE.add(new Paths.PathLine(source, x, y, z, toX, toY, toZ));
 			});
 		}
 	}

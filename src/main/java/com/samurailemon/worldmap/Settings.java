@@ -32,6 +32,8 @@ final class Settings {
 	boolean deathWaypoints = true;
 	/** Underground in the Overworld (and dimensions like it), show the caves around the player instead of the surface. */
 	boolean caveMode = true;
+	/** Paths between waypoints that other mods add, such as roads walked between signposts, show on the map. */
+	boolean paths = true;
 	/** Hovering the map shows the block's name, position and biome. */
 	boolean blockInfo = true;
 	/** How the land is drawn. */

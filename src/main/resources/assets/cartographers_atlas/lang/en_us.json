@@ -51,6 +51,8 @@
 	"cartographers_atlas.settings.caveMode.tooltip": "Underground, the map shows the caves around you instead of the surface. The Nether is always shown as a slice at your height.",
 	"cartographers_atlas.settings.blockInfo": "Block Info",
 	"cartographers_atlas.settings.blockInfo.tooltip": "Hovering the map shows the block's name, position and biome.",
+	"cartographers_atlas.settings.paths": "Paths",
+	"cartographers_atlas.settings.paths.tooltip": "Shows the roads you've walked between waypoints other mods add, such as signposts.",
 	"cartographers_atlas.settings.mapStyle": "Map Style",
 	"cartographers_atlas.settings.mapStyle.textured": "Textured",
 	"cartographers_atlas.settings.mapStyle.vanilla": "Vanilla Map",

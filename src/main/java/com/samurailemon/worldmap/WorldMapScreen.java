@@ -72,6 +72,18 @@ public class WorldMapScreen extends Screen {
 	private static final int MARKER_SIZE = BANNER_PIXELS * MARKER_SCALE;
 	/** A marker's color is lifted until its brightest channel is at least this, so black cloth stands apart from the outline. */
 	private static final int MARKER_MIN_BRIGHTNESS = 0x48;
+	/**
+	 * Paths between waypoints: dashes of {@link #PATH_DASH} pixels every {@link #PATH_PERIOD}, made of
+	 * {@link #PATH_DOT}-pixel parchment squares {@link #PATH_STEP} apart, edged a pixel all round in ink.
+	 */
+	private static final int PATH_DOT = 2, PATH_STEP = 1, PATH_DASH = 6, PATH_PERIOD = 10;
+	private static final int PATH_INK = 0xFF3A2A18, PATH_PAPER = 0xFFEFE2C0;
+	/**
+	 * How paths wind ({@link #pathPoints}): a bow of up to this share of their length, a sway of this
+	 * share, and wiggles of up to {@link #PATH_WIGGLE} blocks about every {@link #PATH_WIGGLE_BLOCKS};
+	 * worked out every {@link #PATH_SAMPLE_BLOCKS} blocks.
+	 */
+	private static final float PATH_BOW = 0.12f, PATH_SWAY = 0.05f, PATH_WIGGLE = 3, PATH_WIGGLE_BLOCKS = 40, PATH_SAMPLE_BLOCKS = 3;
 	/** How near the cursor must be to a marker's middle to pick it. */
 	private static final float MARKER_PICK = 9;
 	/** Chunks of full detail kept past the screen's edge, so panning finds them ready. */
@@ -259,10 +271,134 @@ public class WorldMapScreen extends Screen {
 	 * hovered. The hovered marker is drawn last, on top.
 	 */
 	private void drawWaypoints(GuiGraphics g, Matrix4f view) {
+		drawPaths(g, view);
 		for (Waypoints.Waypoint waypoint : Waypoints.INSTANCE.all()) {
 			if (!waypoint.hidden && waypoint != hoveredWaypoint) drawMarker(g, view, waypoint, MARKER_SCALE);
 		}
 		if (hoveredWaypoint != null && !hoveredWaypoint.hidden) drawMarker(g, view, hoveredWaypoint, MARKER_SCALE_HOVERED);
+	}
+
+	/**
+	 * Each path ({@link Paths}) whose two waypoints are both shown, as a dashed road winding between
+	 * their spots ({@link #pathPoints}): parchment dashes edged in dark ink, so they read on any
+	 * ground. Under the markers; none with the Paths setting off.
+	 */
+	private void drawPaths(GuiGraphics g, Matrix4f view) {
+		List<Paths.PathLine> paths = Paths.INSTANCE.all();
+		if (paths.isEmpty() || !Settings.INSTANCE.paths) return;
+		java.util.Map<String, Waypoints.Waypoint> ends = new java.util.HashMap<>();
+		for (Waypoints.Waypoint waypoint : Waypoints.INSTANCE.all()) {
+			if (waypoint.source != null && !waypoint.hidden) ends.put(endKey(waypoint.source, waypoint.x, waypoint.y, waypoint.z), waypoint);
+		}
+		List<float[]> lines = new ArrayList<>();
+		for (Paths.PathLine path : paths) {
+			Waypoints.Waypoint from = ends.get(endKey(path.source, path.x1, path.y1, path.z1));
+			Waypoints.Waypoint to = ends.get(endKey(path.source, path.x2, path.y2, path.z2));
+			if (from == null || to == null) continue;
+			float[] world = pathPoints(from, to);
+			float[] screen = new float[world.length / 3 * 2];
+			Vector3f point = new Vector3f();
+			for (int i = 0, j = 0; i < world.length; i += 3, j += 2) {
+				view.transformPosition(point.set(world[i] - centerX, world[i + 1] - centerY, world[i + 2] - centerZ));
+				screen[j] = point.x;
+				screen[j + 1] = point.y;
+			}
+			lines.add(screen);
+		}
+		// The ink first, then the parchment over it, so where dashes meet they share one edge.
+		for (float[] line : lines) drawDashedLine(g, line, PATH_DOT + 2, PATH_INK);
+		for (float[] line : lines) drawDashedLine(g, line, PATH_DOT, PATH_PAPER);
+	}
+
+	private static String endKey(String source, int x, int y, int z) {
+		return source + ' ' + x + ' ' + y + ' ' + z;
+	}
+
+	/**
+	 * The road between two waypoints, as world points {x, y, z, x, y, z, ...} from one's spot to the
+	 * other's: the straight line pushed sideways by a gentle bow, a slower sway and small wiggles
+	 * every few dozen blocks, all fading to nothing at the ends. The same two spots always give the
+	 * same road, whichever end it's drawn from, so it keeps its shape as the map moves.
+	 */
+	private static float[] pathPoints(Waypoints.Waypoint a, Waypoints.Waypoint b) {
+		// Always from the same end, so the road doesn't depend on which way it was walked.
+		if (a.x > b.x || a.x == b.x && a.z > b.z) {
+			Waypoints.Waypoint swap = a;
+			a = b;
+			b = swap;
+		}
+		float ax = a.x + 0.5f, az = a.z + 0.5f, dx = b.x - a.x, dz = b.z - a.z, dy = b.y - a.y;
+		float length = (float) Math.sqrt(dx * dx + dz * dz);
+		int count = Mth.clamp(Math.round(length / PATH_SAMPLE_BLOCKS), 8, 256);
+		float[] points = new float[(count + 1) * 3];
+		if (length < 1) {
+			for (int i = 0; i <= count; i++) {
+				points[i * 3] = ax;
+				points[i * 3 + 1] = a.y + dy * i / count;
+				points[i * 3 + 2] = az;
+			}
+			return points;
+		}
+		// Sideways, to the left of the way from a to b.
+		float sideX = -dz / length, sideZ = dx / length;
+		net.minecraft.util.RandomSource random = net.minecraft.util.RandomSource.create(
+				((long) a.x * 31 + a.z) * 1_000_003L ^ ((long) b.x * 31 + b.z) * 998_244_353L);
+		float bow = (random.nextFloat() * 2 - 1) * PATH_BOW;
+		float swayTurns = 1 + random.nextFloat() * 1.5f, swayPhase = random.nextFloat() * Mth.TWO_PI;
+		float wiggleTurns = Math.max(1, length / PATH_WIGGLE_BLOCKS), wigglePhase = random.nextFloat() * Mth.TWO_PI;
+		for (int i = 0; i <= count; i++) {
+			float t = (float) i / count;
+			float fade = Mth.sin(t * Mth.PI);
+			float sideways = fade * (length * (bow + PATH_SWAY * Mth.sin(t * swayTurns * Mth.TWO_PI + swayPhase))
+					+ Math.min(PATH_WIGGLE, length * 0.05f) * Mth.sin(t * wiggleTurns * Mth.TWO_PI + wigglePhase));
+			points[i * 3] = ax + dx * t + sideX * sideways;
+			points[i * 3 + 1] = a.y + dy * t;
+			points[i * 3 + 2] = az + dz * t + sideZ * sideways;
+		}
+		return points;
+	}
+
+	/** Dashes along a screen line {x, y, x, y, ...}, counted from its start so they run on unbroken round its bends. */
+	private void drawDashedLine(GuiGraphics g, float[] line, int size, int argb) {
+		float travelled = 0;
+		for (int i = 0; i + 3 < line.length; i += 2) {
+			float dx = line[i + 2] - line[i], dy = line[i + 3] - line[i + 1];
+			drawDashes(g, line[i], line[i + 1], dx, dy, travelled, size, argb);
+			travelled += (float) Math.sqrt(dx * dx + dy * dy);
+		}
+	}
+
+	/**
+	 * Squares of {@code size} along the segment from (x1, y1) by (dx, dy), in dashes of
+	 * {@link #PATH_DASH} pixels every {@link #PATH_PERIOD}, counted from {@code travelled} pixels
+	 * along the line. Only the part on screen is drawn.
+	 */
+	private void drawDashes(GuiGraphics g, float x1, float y1, float dx, float dy, float travelled, int size, int argb) {
+		float length = (float) Math.sqrt(dx * dx + dy * dy);
+		if (length < 0.01f) return;
+		// Liang–Barsky: the stretch of the segment, as fractions of it, inside the screen (plus a margin).
+		float margin = size, t0 = 0, t1 = 1;
+		float[] p = {-dx, dx, -dy, dy};
+		float[] q = {x1 + margin, width + margin - x1, y1 + margin, height + margin - y1};
+		for (int i = 0; i < 4; i++) {
+			if (p[i] == 0) {
+				if (q[i] < 0) return;
+			} else {
+				float t = q[i] / p[i];
+				if (p[i] < 0) t0 = Math.max(t0, t);
+				else t1 = Math.min(t1, t);
+			}
+		}
+		if (t0 >= t1) return;
+		float ux = dx / length, uy = dy / length;
+		int half = size / 2;
+		// Steps on whole pixels of the line as a whole, so neighbouring segments don't double up.
+		for (float along = (float) Math.ceil(travelled + t0 * length); along < travelled + t1 * length; along += PATH_STEP) {
+			if (along % PATH_PERIOD >= PATH_DASH) continue;
+			float d = along - travelled;
+			int x = Math.round(x1 + ux * d), y = Math.round(y1 + uy * d);
+			g.fill(x - half, y - half, x - half + size, y - half + size, argb);
+		}
 	}
 
 	private void drawMarker(GuiGraphics g, Matrix4f view, Waypoints.Waypoint waypoint, int scale) {
