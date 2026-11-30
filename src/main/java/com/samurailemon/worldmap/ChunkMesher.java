@@ -250,9 +250,7 @@ final class ChunkMesher {
 				int color = !mapColors ? 0xFFFFFF : (soilHere ? (sandy ? MapColor.SAND : MapColor.DIRT) : MapColor.STONE).col;
 				float x0 = lx, z0 = lz, x1 = lx + 1, z1 = lz + 1;
 				switch (dir) {
-					case NORTH -> wall(out, x0, z0, x1, z0, 0, 1, y, y + 1, 0, 1, slot, color, shade, 255);
 					case SOUTH -> wall(out, x1, z1, x0, z1, 1, 0, y, y + 1, 0, 1, slot, color, shade, 255);
-					case WEST -> wall(out, x0, z1, x0, z0, 1, 0, y, y + 1, 0, 1, slot, color, shade, 255);
 					case EAST -> wall(out, x1, z0, x1, z1, 0, 1, y, y + 1, 0, 1, slot, color, shade, 255);
 					default -> {}
 				}
@@ -407,9 +405,7 @@ final class ChunkMesher {
 		// Texture top at the block's top, so a slab shows the lower part of its side texture.
 		float v0 = 1 - (y1 - by), v1 = 1 - (y0 - by);
 		switch (dir) {
-			case NORTH -> wall(out, x0, z0, x1, z0, x0 - bx, x1 - bx, y0, y1, v0, v1, slot, rgb, s, alpha);
 			case SOUTH -> wall(out, x1, z1, x0, z1, x1 - bx, x0 - bx, y0, y1, v0, v1, slot, rgb, s, alpha);
-			case WEST -> wall(out, x0, z1, x0, z0, z1 - bz, z0 - bz, y0, y1, v0, v1, slot, rgb, s, alpha);
 			case EAST -> wall(out, x1, z0, x1, z1, z0 - bz, z1 - bz, y0, y1, v0, v1, slot, rgb, s, alpha);
 			default -> {}
 		}

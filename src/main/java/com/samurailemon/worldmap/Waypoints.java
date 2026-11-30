@@ -35,7 +35,7 @@ final class Waypoints {
 	static final int[] COLORS = java.util.stream.Stream.of(net.minecraft.world.item.DyeColor.RED, net.minecraft.world.item.DyeColor.ORANGE,
 					net.minecraft.world.item.DyeColor.YELLOW, net.minecraft.world.item.DyeColor.LIME, net.minecraft.world.item.DyeColor.CYAN,
 					net.minecraft.world.item.DyeColor.LIGHT_BLUE, net.minecraft.world.item.DyeColor.PURPLE, net.minecraft.world.item.DyeColor.PINK)
-			.mapToInt(dye -> dye.getTextureDiffuseColor() & 0xFFFFFF).toArray();
+			.mapToInt(Waypoints::dyeColor).toArray();
 	static final int DEATH_COLOR = 0xB71C1C;
 
 	/** The color a dye gives a waypoint: the one the game dyes leather and banners with. */

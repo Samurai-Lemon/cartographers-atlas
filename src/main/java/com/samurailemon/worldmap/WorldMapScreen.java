@@ -203,7 +203,7 @@ public class WorldMapScreen extends Screen {
 		boolean showPosition = minecraft.player != null && !coordinatesHidden();
 		if (showPosition) {
 			BlockPos at = minecraft.player.blockPosition();
-			debugLine(g, Component.translatable("cartographers_atlas.position", at.getX(), at.getY(), at.getZ()), height - 14);
+			label(g, Component.translatable("cartographers_atlas.position", at.getX(), at.getY(), at.getZ()), 6, height - 14);
 		}
 		if (stats) drawStats(g, showPosition ? height - 26 : height - 14);
 		if (hoveredWaypoint != null) g.renderComponentTooltip(font, describe(hoveredWaypoint), mouseX, mouseY);
@@ -472,12 +472,7 @@ public class WorldMapScreen extends Screen {
 				"%d fps · %d draws · %d detailed (%.0f MB) · %d low-detail regions · %d pending · %d remembered",
 				minecraft.getFps(), drawCalls, cache.meshes().size(), cache.meshBytes() / 1048576.0, cache.overview().regions(),
 				cache.pending(), MapStore.INSTANCE.size());
-		debugLine(g, Component.literal(line), y);
-	}
-
-	/** A line of text at the bottom left, in the strip {@link #label} draws. */
-	private void debugLine(GuiGraphics g, Component text, int y) {
-		label(g, text, 6, y);
+		label(g, Component.literal(line), 6, y);
 	}
 
 	/** Text as F3 draws its lines: light, on a translucent grey strip, so it reads over any land. */
@@ -519,7 +514,6 @@ public class WorldMapScreen extends Screen {
 		Matrix4f model = new Matrix4f();
 		// One shader set-up for all the chunks; between them only the model-view matrix changes.
 		drawCalls = 0;
-		// Zoomed out past where single blocks show, low detail looks the same and costs a handful of draws.
 		Batch.begin(shader, projection);
 		for (ChunkMesh mesh : MapCache.INSTANCE.meshes()) {
 			if (mesh.opaque != null && chunkModel(view, mesh, model)) {

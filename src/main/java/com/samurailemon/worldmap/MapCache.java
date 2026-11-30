@@ -131,7 +131,6 @@ final class MapCache {
 		this.radius = radius;
 		queue.clear();
 		queued.clear();
-		MapStore.INSTANCE.readRegionsAround(focus, radius);
 
 		List<ChunkPos> fresh = new ArrayList<>(), stale = new ArrayList<>();
 		for (int dz = -radius; dz <= radius; dz++) {
@@ -148,12 +147,6 @@ final class MapCache {
 		stale.forEach(p -> enqueue(p.toLong()));
 
 		evictBeyondCap(focus);
-	}
-
-	/** The chunk detailed meshes are kept around, or null before the first tick in a level. */
-	@Nullable
-	ChunkPos focus() {
-		return focus;
 	}
 
 	/**

@@ -166,8 +166,7 @@ final class CompassHud {
 		if (distance < 1) return;
 		float offset = Mth.wrapDegrees((float) Math.toDegrees(Math.atan2(dx, -dz)) - heading);
 		boolean behind = Math.abs(offset) > HALF_SPAN;
-		float edge = HALF_SPAN * PIXELS_PER_DEGREE;
-		int x = Math.round(behind ? middle + Math.signum(offset) * (edge + 6) : middle + offset * PIXELS_PER_DEGREE);
+		int x = stripX(offset, middle);
 		int y = TICK_TOP + 10;
 		g.blit(DEATH_X, x - DEATH_SIZE / 2, y - DEATH_SIZE / 2, DEATH_SIZE, DEATH_SIZE, 0, 0, 8, 8, 8, 8);
 		if (!behind && Math.abs(offset) < FACING_DEGREES) {

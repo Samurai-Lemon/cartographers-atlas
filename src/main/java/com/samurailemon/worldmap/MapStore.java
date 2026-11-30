@@ -44,8 +44,9 @@ import java.util.concurrent.TimeUnit;
  * {@code <dimension>/caves/<layer>/}: only the layer shown is held and captured.
  *
  * <p>Snapshots are taken as the player explores: a sweep over the loaded chunks re-captures each
- * about once a minute, and every chunk is captured once more as it unloads. Region files are read
- * when first needed and written every 30 seconds and on leaving, both on a background thread.
+ * about once a minute, and every chunk is captured once more as it unloads. Region files are all
+ * read on arriving in a level (or layer) and written every 30 seconds and on leaving, both on a
+ * background thread.
  * Everything else runs on the client thread.
  */
 final class MapStore {
@@ -100,11 +101,6 @@ final class MapStore {
 	@Nullable
 	ChunkSnapshot get(int chunkX, int chunkZ) {
 		return chunks.get(ChunkPos.asLong(chunkX, chunkZ));
-	}
-
-	@Nullable
-	ClientLevel level() {
-		return level;
 	}
 
 	/** The layer shown: {@link CaveCapture#SURFACE} or a cave layer. */
@@ -223,7 +219,6 @@ final class MapStore {
 	void capture(LevelChunk chunk) {
 		if (level == null || !layerSettled) return;
 		long key = chunk.getPos().toLong();
-		readRegion(regionOf(chunk.getPos().x, chunk.getPos().z));
 		ChunkSnapshot captured = layer == CaveCapture.SURFACE ? SurfaceCapture.capture(level, chunk) : CaveCapture.capture(level, chunk, layer);
 		capturedAt.put(key, ticks);
 		ChunkSnapshot old = chunks.get(key);
@@ -261,15 +256,6 @@ final class MapStore {
 		minChunkZ = Math.min(minChunkZ, chunkZ);
 		maxChunkX = Math.max(maxChunkX, chunkX);
 		maxChunkZ = Math.max(maxChunkZ, chunkZ);
-	}
-
-	/** Starts reading every region file that overlaps the square of chunks around {@code center}. */
-	void readRegionsAround(ChunkPos center, int radius) {
-		for (int rz = (center.z - radius) >> 5; rz <= (center.z + radius) >> 5; rz++) {
-			for (int rx = (center.x - radius) >> 5; rx <= (center.x + radius) >> 5; rx++) {
-				readRegion(ChunkPos.asLong(rx, rz));
-			}
-		}
 	}
 
 	/** Queues every changed region to be written. */

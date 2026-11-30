@@ -19,7 +19,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
 import org.jetbrains.annotations.Nullable;
@@ -94,7 +93,6 @@ final class Overview {
 		}
 	}
 
-	/** Draws every region with whatever texture is bound (the {@link MiniAtlas}, or the haze pass's white). */
 	/** Draws the regions: the explored chunks without detailed meshes. */
 	void draw(Matrix4f view, Matrix4f projection, ShaderInstance shader, int centerX, int centerY, int centerZ) {
 		if (buffers.isEmpty()) return;
@@ -126,7 +124,6 @@ final class Overview {
 		return ChunkPos.asLong(ChunkPos.getX(chunkKey) >> 5, ChunkPos.getZ(chunkKey) >> 5);
 	}
 
-	/** Puts the region's chunks without detailed meshes into its GPU buffer. */
 	/** Puts the region's chunks (those {@code skip} doesn't reject) into its buffer in {@code into}. */
 	private void assemble(long region, LongPredicate skip, Long2ObjectOpenHashMap<VertexBuffer> into) {
 		int rx = ChunkPos.getX(region), rz = ChunkPos.getZ(region);
@@ -182,9 +179,7 @@ final class Overview {
 					if (bottom >= h) continue;
 					float s = dir.getAxis() == Direction.Axis.Z ? SHADE_NS : SHADE_EW;
 					switch (dir) {
-						case NORTH -> quad(x0, h, z0, x0, bottom, z0, x1, bottom, z0, x1, h, z0, color, s);
 						case SOUTH -> quad(x1, h, z1, x1, bottom, z1, x0, bottom, z1, x0, h, z1, color, s);
-						case WEST -> quad(x0, h, z1, x0, bottom, z1, x0, bottom, z0, x0, h, z0, color, s);
 						case EAST -> quad(x1, h, z0, x1, bottom, z0, x1, bottom, z1, x1, h, z1, color, s);
 						default -> {}
 					}
