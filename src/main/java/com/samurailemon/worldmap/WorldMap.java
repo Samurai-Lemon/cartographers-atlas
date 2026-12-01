@@ -9,15 +9,19 @@ import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
+import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.item.Items;
 import org.lwjgl.glfw.GLFW;
 
-/** Client entrypoint: the key that opens the map, and the hooks that record exploration. */
+/** Client entrypoint: the keys and the filled map that open the map, and the hooks that record exploration. */
 public class WorldMap implements ClientModInitializer {
 	static final KeyMapping OPEN = new KeyMapping("key.cartographers_atlas.open", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_M,
 			"key.categories.cartographers_atlas");
@@ -28,14 +32,31 @@ public class WorldMap implements ClientModInitializer {
 	/** Whether the player was dead last tick, to drop a death waypoint once per death. */
 	private static boolean wasDead;
 
+	/** Whether the player carries a filled map anywhere in their inventory, as the compass strip needs a compass: the map only opens then. */
+	static boolean carriesMap(net.minecraft.world.entity.player.Player player) {
+		return player.getInventory().contains(stack -> stack.is(Items.FILLED_MAP));
+	}
+
 	@Override
 	public void onInitializeClient() {
 		KeyBindingHelper.registerKeyBinding(OPEN);
 		KeyBindingHelper.registerKeyBinding(ADD_WAYPOINT);
 		KeyBindingHelper.registerKeyBinding(WAYPOINTS);
 		WorldRenderEvents.LAST.register(WaypointLabels::render);
+		// The map in hand shows the world map: drawn before the world, while nothing else is bound.
+		WorldRenderEvents.START.register(context -> HeldMap.update());
 		HudRenderCallback.EVENT.register(CompassHud::render);
 		BannerWaypoints.register();
+		// Using a filled map (in the air: on a banner it marks the banner) opens the world map. In
+		// vanilla that does nothing, so the game is left to carry on as usual.
+		UseItemCallback.EVENT.register((player, level, hand) -> {
+			Minecraft client = Minecraft.getInstance();
+			if (level.isClientSide && player == client.player && client.screen == null
+					&& player.getItemInHand(hand).is(Items.FILLED_MAP)) {
+				client.setScreen(new WorldMapScreen());
+			}
+			return InteractionResultHolder.pass(player.getItemInHand(hand));
+		});
 		WaypointApi.register();
 		// Teleports to waypoints happen without a word in chat.
 		net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents.ALLOW_GAME.register(WaypointTeleport::allowMessage);
@@ -43,7 +64,10 @@ public class WorldMap implements ClientModInitializer {
 			MapStore.INSTANCE.tick(client);
 			MapCache.INSTANCE.tick(client);
 			while (OPEN.consumeClick()) {
-				if (client.screen == null && client.level != null) client.setScreen(new WorldMapScreen());
+				// Only with a filled map in the inventory, as the compass strip needs a compass.
+				if (client.screen == null && client.level != null && client.player != null && carriesMap(client.player)) {
+					client.setScreen(new WorldMapScreen());
+				}
 			}
 			while (WAYPOINTS.consumeClick()) {
 				if (client.screen == null && client.level != null && Waypoints.INSTANCE.attached()) client.setScreen(new WaypointListScreen(null));
@@ -55,7 +79,7 @@ public class WorldMap implements ClientModInitializer {
 			}
 			// Mark where the player died, once per death.
 			boolean dead = client.player != null && client.player.isDeadOrDying();
-			if (dead && !wasDead && Waypoints.INSTANCE.attached() && Settings.INSTANCE.deathWaypoints) {
+			if (dead && !wasDead && Waypoints.INSTANCE.attached()) {
 				Waypoints.INSTANCE.addDeath(client.player.getBlockX(), client.player.getBlockY(), client.player.getBlockZ());
 			}
 			wasDead = dead;

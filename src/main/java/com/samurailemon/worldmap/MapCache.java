@@ -187,6 +187,7 @@ final class MapCache {
 		int paperY = MapStore.INSTANCE.paperY(); // where the parchment lies; edge walls reach it
 		boolean caves = MapStore.INSTANCE.layer() != CaveCapture.SURFACE;
 		boolean mapColors = Settings.INSTANCE.mapStyle == Settings.MapStyle.VANILLA;
+		boolean topDown = Settings.INSTANCE.topDown;
 		int postponed = 0;
 		while (!queue.isEmpty() && inFlight.size() < MAX_IN_FLIGHT && postponed < queue.size() && System.nanoTime() < deadline) {
 			long key = queue.dequeueLong();
@@ -210,7 +211,7 @@ final class MapCache {
 			workers.execute(() -> {
 				ChunkMesher.Built built = null;
 				try {
-					built = meshers.get().mesh(new MapView(MapView.area(cx, cz, area), level), snapshot, paperY, caves, mapColors);
+					built = meshers.get().mesh(new MapView(MapView.area(cx, cz, area), level), snapshot, paperY, caves, mapColors, topDown);
 				} catch (Throwable t) {
 					LOG.warn("World map couldn't mesh chunk {}, {}", cx, cz, t);
 				}

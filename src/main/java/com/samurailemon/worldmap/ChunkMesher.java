@@ -38,7 +38,9 @@ import java.util.Arrays;
  * <ul>
  * <li>faces are shaded by direction, like vanilla (top brightest, east/west darkest);</li>
  * <li>top faces get corner ambient occlusion, which outlines terraces and tree canopies;</li>
- * <li>blocks sunk below the ground around them (pits, ravines, cave mouths, deep sea floors) darken with depth;</li>
+ * <li>blocks sunk below the ground around them (pits, ravines, cave mouths, deep sea floors) darken with depth;
+ * seen straight down ({@link Settings#topDown}), where that reads as smudges, tops are instead shaded by height against
+ * the block north of them, as other map mods and filled maps do;</li>
  * <li>columns still under the parchment at a {@link TornEdge torn edge} are left out, and land beside the tear is
  * shaded and faded toward the paper's color;</li>
  * <li>each block's brightness is nudged by a positional hash, so repeated tiles don't read as a grid;</li>
@@ -96,7 +98,11 @@ final class ChunkMesher {
 	private static final float MAP_LOW = 180 / 255f, MAP_NORMAL = 220 / 255f, MAP_HIGH = 1f;
 	/** The white tile: color comes from the vertices alone. */
 	private static final int WHITE = 0;
-	/** Whether blocks sunk below their surroundings darken; off on cave layers. */
+	/** Top-down relief: a top lower than the block north of it, level with it, higher. */
+	private static final float RELIEF_LOW = 0.8f, RELIEF_LEVEL = 0.92f, RELIEF_HIGH = 1f;
+	/** Whether the map is seen straight down: relief shading on tops instead of depth darkening. */
+	private boolean topDown;
+	/** Whether blocks sunk below their surroundings darken; off on cave layers and seen straight down. */
 	private boolean depthShading = true;
 	/** {@link #paperShadow} of the column being drawn. */
 	private float shadow = 1;
@@ -140,7 +146,7 @@ final class ChunkMesher {
 	 * reaching the parchment at {@code paperY}. Any thread, but one mesher per thread; {@code view} must only
 	 * read snapshots that won't change.
 	 */
-	Built mesh(MapView view, ChunkSnapshot chunk, int paperY, boolean caves, boolean mapColors) {
+	Built mesh(MapView view, ChunkSnapshot chunk, int paperY, boolean caves, boolean mapColors, boolean topDown) {
 		ByteBufferBuilder opaqueBytes = new ByteBufferBuilder(1 << 16);
 		ByteBufferBuilder translucentBytes = new ByteBufferBuilder(1 << 12);
 		try {
@@ -153,7 +159,9 @@ final class ChunkMesher {
 			BufferBuilder opaque = new BufferBuilder(opaqueBytes, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
 			BufferBuilder translucent = new BufferBuilder(translucentBytes, VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
 			// Depth darkening is for pits in the surface; in a cave everything is below the walls around it.
-			depthShading = !caves;
+			// Seen straight down, it shows as dark smudges beside every hill: relief shading stands in.
+			depthShading = !caves && !topDown;
+			this.topDown = topDown;
 			this.mapColors = mapColors;
 			if (depthShading) computeSurroundings();
 			computeFades();
@@ -333,6 +341,12 @@ final class ChunkMesher {
 		return true;
 	}
 
+	/** A fluid's map color: the game's, but lava orange rather than the game's fire red. */
+	static MapColor fluidMapColor(FluidState fluid, net.minecraft.world.level.BlockGetter level, BlockPos pos) {
+		if (fluid.is(net.minecraft.tags.FluidTags.LAVA)) return MapColor.COLOR_ORANGE;
+		return fluid.createLegacyBlock().getMapColor(level, pos);
+	}
+
 	private static int scale(int rgb, float f) {
 		return (int) ((rgb >> 16 & 0xFF) * f) << 16 | (int) ((rgb >> 8 & 0xFF) * f) << 8 | (int) ((rgb & 0xFF) * f);
 	}
@@ -345,7 +359,7 @@ final class ChunkMesher {
 		int slot = look.slot(), color = look.color();
 		if (mapColors) {
 			// The fluid's map color, as a filled map shows water and lava.
-			MapColor mapColor = fluid.createLegacyBlock().getMapColor(level, pos);
+			MapColor mapColor = fluidMapColor(fluid, level, pos);
 			slot = WHITE;
 			color = mapColor == MapColor.NONE ? look.color() : scale(mapColor.col, MAP_NORMAL);
 		}
@@ -381,6 +395,7 @@ final class ChunkMesher {
 				a10 = cornerAo(1, -1);
 			}
 			float s = noise * depthShade(0, 0);
+			if (topDown && ao) s *= relief();
 			top(out, x0, y1, z0, x1, z1, topSlot, top, s * a00, s * a01, s * a11, s * a10, alpha);
 		}
 		for (Direction dir : MapView.SEEN_SIDES) {
@@ -520,6 +535,11 @@ final class ChunkMesher {
 		if (surface == ChunkSnapshot.NO_GROUND) return 1;
 		int depth = surface - by - DEPTH_FREE;
 		return depth <= 0 ? 1 : Math.max(DEPTH_MIN, 1 - depth * DEPTH_STEP);
+	}
+
+	/** Top-down shading of the current block's top: darker below the block north of it, lighter above it. */
+	private float relief() {
+		return occluderAt(0, 1, -1) ? RELIEF_LOW : occluderAt(0, 0, -1) ? RELIEF_LEVEL : RELIEF_HIGH;
 	}
 
 	/** Brightness of the top-face corner toward (dx, dz), from the three blocks above and around it. */

@@ -33,7 +33,7 @@ final class SettingsScreen extends Screen {
 	protected void init() {
 		Settings settings = Settings.INSTANCE;
 		rows = 0;
-		panelHeight = FIRST_ROW + 7 * ROW + 6 + 20 + MARGIN;
+		panelHeight = FIRST_ROW + 5 * ROW + 6 + 20 + MARGIN;
 		panelX = (width - PANEL_WIDTH) / 2;
 		panelY = (height - panelHeight) / 2;
 
@@ -47,25 +47,15 @@ final class SettingsScreen extends Screen {
 					settings.save();
 				}));
 		rows++;
-		addRenderableWidget(CycleButton.<Settings.WaypointDisplay>builder(where -> Component.translatable(
-						"cartographers_atlas.settings.waypointDisplay." + where.name().toLowerCase(java.util.Locale.ROOT)))
-				.withValues(Settings.WaypointDisplay.values())
-				.withInitialValue(settings.waypointDisplay)
-				.withTooltip(where -> Tooltip.create(Component.translatable("cartographers_atlas.settings.waypointDisplay.tooltip")))
-				.create(panelX + MARGIN, rowY(), INNER, 20, Component.translatable("cartographers_atlas.settings.waypointDisplay"), (button, where) -> {
-					settings.waypointDisplay = where;
-					settings.save();
-				}));
-		rows++;
-		toggle("deathWaypoints", settings.deathWaypoints, on -> settings.deathWaypoints = on);
-		// Auto or Off rather than On or Off: on, it still only switches when underground.
-		addRenderableWidget(CycleButton.<Boolean>builder(on -> on ? Component.translatable("cartographers_atlas.settings.caveMode.auto") : CommonComponents.OPTION_OFF)
+		addRenderableWidget(CycleButton.<Boolean>builder(topDown -> Component.translatable(
+						topDown ? "cartographers_atlas.settings.view.topDown" : "cartographers_atlas.settings.view.isometric"))
 				.withValues(true, false)
-				.withInitialValue(settings.caveMode)
-				.withTooltip(on -> Tooltip.create(Component.translatable("cartographers_atlas.settings.caveMode.tooltip")))
-				.create(panelX + MARGIN, rowY(), INNER, 20, Component.translatable("cartographers_atlas.settings.caveMode"), (button, on) -> {
-					settings.caveMode = on;
+				.withInitialValue(settings.topDown)
+				.withTooltip(topDown -> Tooltip.create(Component.translatable("cartographers_atlas.settings.view.tooltip")))
+				.create(panelX + MARGIN, rowY(), INNER, 20, Component.translatable("cartographers_atlas.settings.view"), (button, topDown) -> {
+					settings.topDown = topDown;
 					settings.save();
+					MapCache.INSTANCE.clear(); // shaded differently seen straight down: drawn again
 				}));
 		rows++;
 		toggle("blockInfo", settings.blockInfo, on -> settings.blockInfo = on);

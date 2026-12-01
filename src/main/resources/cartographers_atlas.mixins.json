@@ -1,0 +1,11 @@
+{
+	"required": true,
+	"package": "com.samurailemon.worldmap.mixin",
+	"compatibilityLevel": "JAVA_21",
+	"client": [
+		"ItemInHandRendererMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

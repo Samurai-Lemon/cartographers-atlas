@@ -39,7 +39,7 @@ import java.util.concurrent.TimeUnit;
  * kept in memory and saved to {@code .minecraft/cartographers_atlas/<world>/<dimension>/r.<x>.<z>.dat}, one
  * compressed NBT file per 32x32-chunk region.
  *
- * <p>That's the surface. Underground (and always under a ceiling, as in the Nether) it's instead a
+ * <p>That's the surface. Under a ceiling, as in the Nether, it's instead a
  * {@link CaveCapture cave layer} around the player's height, kept apart in
  * {@code <dimension>/caves/<layer>/}: only the layer shown is held and captured.
  *

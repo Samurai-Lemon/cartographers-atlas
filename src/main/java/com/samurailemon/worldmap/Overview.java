@@ -251,7 +251,7 @@ final class Overview {
 			if (Settings.INSTANCE.mapStyle == Settings.MapStyle.VANILLA) {
 				// The vanilla map color, as the detailed meshes draw it.
 				FluidState fluid = state.getFluidState();
-				int col = (fluid.isEmpty() ? state : fluid.createLegacyBlock()).getMapColor(view, pos).col;
+				int col = (fluid.isEmpty() ? state.getMapColor(view, pos) : ChunkMesher.fluidMapColor(fluid, view, pos)).col;
 				if (col != 0) return col;
 			}
 			FluidState fluid = state.getFluidState();

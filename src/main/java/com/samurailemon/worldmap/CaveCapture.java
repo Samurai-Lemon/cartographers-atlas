@@ -7,7 +7,6 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.Mth;
-import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.block.state.BlockState;
@@ -17,8 +16,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Cave layers: the world cut through a little above a band of heights, everything over the cut
- * taken away, so caves (and the Nether, which is one big cave) show from above.
+ * Cave layers, for dimensions with a ceiling (the Nether, one big cave): the world cut through a
+ * little above a band of heights, everything over the cut taken away, so the cave shows from above.
  *
  * <p>Layer {@code n} covers Y {@code 16n} to {@code 16n + 15}, cut at {@link #cutY}. Each column
  * of a capture starts at its first open space below the cut (any rock between the cut and that is
@@ -39,10 +38,6 @@ final class CaveCapture {
 	private static final int MAX_LEDGE = 6;
 	/** Moving this many blocks past a layer's edge switches layer, so standing on the edge doesn't flicker. */
 	private static final int LAYER_SLACK = 2;
-	/** Overworld: below how many opaque blocks, with no sky light at the head, the player is underground. */
-	private static final int ROOF_BLOCKS = 3, ROOF_SEARCH = 32;
-	/** Sky light at the head below which a player already underground stays there. */
-	private static final int LEAVE_SKY_LIGHT = 6;
 	private static final int NONE = Integer.MIN_VALUE;
 
 	private CaveCapture() {}
@@ -53,35 +48,16 @@ final class CaveCapture {
 	}
 
 	/**
-	 * The layer to show for the player: under a ceiling (the Nether) always the cave layer they're
-	 * in; with sky light, a cave layer once underground (no sky light at the head and solid rock
-	 * above it), the surface again once out; without either (the End), the surface.
+	 * The layer to show for the player: under a ceiling (the Nether) the cave layer they're in;
+	 * anywhere else, the surface.
 	 */
 	static int wantedLayer(ClientLevel level, LocalPlayer player, int current) {
-		boolean ceiling = level.dimensionType().hasCeiling();
-		if (!ceiling) {
-			if (!level.dimensionType().hasSkyLight() || !Settings.INSTANCE.caveMode) return SURFACE;
-			BlockPos head = BlockPos.containing(player.getEyePosition());
-			int sky = level.getBrightness(LightLayer.SKY, head);
-			boolean underground = (current == SURFACE ? sky == 0 : sky < LEAVE_SKY_LIGHT) && roofed(level, head);
-			if (!underground) return SURFACE;
-		}
+		if (!level.dimensionType().hasCeiling()) return SURFACE;
 		int feet = Mth.floor(player.getY());
 		if (current != SURFACE && feet >= current * LAYER_HEIGHT - LAYER_SLACK && feet < (current + 1) * LAYER_HEIGHT + LAYER_SLACK) {
 			return current;
 		}
 		return Math.floorDiv(feet, LAYER_HEIGHT);
-	}
-
-	/** Whether there are at least {@link #ROOF_BLOCKS} opaque blocks over {@code head}: rock, not a roof of planks. */
-	private static boolean roofed(ClientLevel level, BlockPos head) {
-		BlockPos.MutableBlockPos pos = head.mutable();
-		int found = 0;
-		for (int i = 1; i <= ROOF_SEARCH && found < ROOF_BLOCKS; i++) {
-			pos.setY(head.getY() + i);
-			if (level.getBlockState(pos).isSolidRender(level, pos)) found++;
-		}
-		return found >= ROOF_BLOCKS;
 	}
 
 	@SuppressWarnings("unchecked")

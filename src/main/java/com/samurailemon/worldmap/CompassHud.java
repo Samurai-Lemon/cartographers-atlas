@@ -14,7 +14,7 @@ import org.joml.Matrix4f;
 /**
  * A compass across the top of the screen while playing (see {@link Settings#compassMode}): the
  * directions ahead scroll past as the player turns, with ticks every 15 degrees and the eight compass
- * points. Waypoints show on it too if {@link Settings#waypointDisplay} says so, and with a recovery
+ * points. Waypoints show on it too (the far ones; near ones float in the world), and with a recovery
  * compass the last death.
  */
 final class CompassHud {
@@ -72,7 +72,7 @@ final class CompassHud {
 			g.drawString(font, label, Math.round(x - font.width(label) / 2f), LABEL_Y, alpha << 24 | (bearing == 0 ? 0xFF5544 : 0xFFFFFF));
 		}
 
-		if (Settings.INSTANCE.waypointDisplay.onCompass()) drawWaypoints(g, player, heading, middle, delta);
+		drawWaypoints(g, player, heading, middle, delta);
 		if (player.getInventory().contains(stack -> stack.is(Items.RECOVERY_COMPASS))) drawLastDeath(g, player, heading, middle, delta);
 	}
 
@@ -83,7 +83,7 @@ final class CompassHud {
 	}
 
 	/**
-	 * Each shown waypoint (with {@link Settings.WaypointDisplay#onCompass}) at its direction on the
+	 * Each shown waypoint at its direction on the
 	 * strip, as its map marker: the banner in its color, or the red X for a death. Behind ones wait
 	 * at the nearer end, the way to turn. The one most nearly faced shows its name and distance.
 	 */
@@ -92,8 +92,6 @@ final class CompassHud {
 		float partial = delta.getGameTimeDeltaPartialTick(true);
 		double px = Mth.lerp(partial, player.xo, player.getX()), pz = Mth.lerp(partial, player.zo, player.getZ());
 		int y = TICK_TOP + 10;
-		// With waypoints in the world too, the strip shows only the far ones; the near ones float in the world instead.
-		boolean alsoInWorld = Settings.INSTANCE.waypointDisplay.inWorld();
 		var eye = player.getEyePosition(partial);
 		Waypoints.Waypoint faced = null;
 		float facedOffset = FACING_DEGREES;
@@ -104,7 +102,8 @@ final class CompassHud {
 			double dx = waypoint.x + 0.5 - px, dz = waypoint.z + 0.5 - pz;
 			double distance = Math.sqrt(dx * dx + dz * dz);
 			if (distance < 1) continue; // standing on it: no direction to show
-			if (alsoInWorld && eye.distanceTo(new net.minecraft.world.phys.Vec3(waypoint.x + 0.5, waypoint.y + WaypointLabels.LIFT, waypoint.z + 0.5))
+			// The strip shows only the far ones; the near ones float in the world instead.
+			if (eye.distanceTo(new net.minecraft.world.phys.Vec3(waypoint.x + 0.5, waypoint.y + WaypointLabels.LIFT, waypoint.z + 0.5))
 					<= WaypointLabels.COMPASS_HANDOFF) {
 				continue; // measured as the world measures it, so it's in exactly one of the two
 			}

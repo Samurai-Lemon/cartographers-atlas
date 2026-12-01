@@ -3,12 +3,13 @@
 	"id": "cartographers_atlas",
 	"version": "${version}",
 	"name": "Cartographer's Atlas",
-	"description": "A full-screen map of the world you've explored, drawn as an isometric 3D model.",
+	"description": "A full-screen map of the world you've explored, isometric or top-down, with waypoints, a compass, and a live map on the filled map in your hand. Opens with M or by using a filled map, while you carry one.",
 	"authors": ["Samurai-Lemon"],
 	"license": "MIT",
 	"icon": "assets/cartographers_atlas/icon.png",
 	"environment": "client",
 	"accessWidener": "cartographers_atlas.accesswidener",
+	"mixins": ["cartographers_atlas.mixins.json"],
 	"entrypoints": {
 		"client": ["com.samurailemon.worldmap.WorldMap"]
 	},

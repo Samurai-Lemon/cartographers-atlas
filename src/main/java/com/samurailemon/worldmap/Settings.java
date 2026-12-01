@@ -26,36 +26,20 @@ final class Settings {
 
 	/** When the compass strip shows across the top of the screen while playing. */
 	CompassMode compassMode = CompassMode.WITH_COMPASS;
-	/** Where waypoints show besides the map (always there): in the world, on the compass, both or neither. */
-	WaypointDisplay waypointDisplay = WaypointDisplay.WORLD;
-	/** A waypoint where the player dies. */
-	boolean deathWaypoints = true;
-	/** Underground in the Overworld (and dimensions like it), show the caves around the player instead of the surface. */
-	boolean caveMode = true;
 	/** Paths between waypoints that other mods add, such as roads walked between signposts, show on the map. */
 	boolean paths = true;
 	/** Hovering the map shows the block's name, position and biome. */
 	boolean blockInfo = true;
+	/** The map seen straight down with north up, as other map mods show it, rather than isometric. */
+	boolean topDown;
 	/** How the land is drawn. */
-	MapStyle mapStyle = MapStyle.TEXTURED;
+	MapStyle mapStyle = MapStyle.VANILLA;
 
 	enum CompassMode {
 		OFF,
 		/** Only while a compass (or recovery compass) is in the inventory. */
 		WITH_COMPASS,
 		ALWAYS
-	}
-
-	enum WaypointDisplay {
-		WORLD, COMPASS, BOTH, OFF;
-
-		boolean inWorld() {
-			return this == WORLD || this == BOTH;
-		}
-
-		boolean onCompass() {
-			return this == COMPASS || this == BOTH;
-		}
 	}
 
 	enum MapStyle {
@@ -74,7 +58,6 @@ final class Settings {
 			Settings defaults = new Settings();
 			if (loaded.compassMode == null) loaded.compassMode = defaults.compassMode;
 			if (loaded.mapStyle == null) loaded.mapStyle = defaults.mapStyle;
-			if (loaded.waypointDisplay == null) loaded.waypointDisplay = defaults.waypointDisplay;
 			return loaded;
 		} catch (IOException | JsonParseException e) {
 			LOG.warn("Couldn't read world map settings from {}; using the defaults", FILE, e);

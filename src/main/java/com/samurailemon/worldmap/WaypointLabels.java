@@ -53,7 +53,7 @@ final class WaypointLabels {
 
 	static void render(WorldRenderContext context) {
 		Minecraft minecraft = Minecraft.getInstance();
-		if (minecraft.level == null || minecraft.options.hideGui || !Settings.INSTANCE.waypointDisplay.inWorld() || Waypoints.INSTANCE.all().isEmpty()) return;
+		if (minecraft.level == null || minecraft.options.hideGui || Waypoints.INSTANCE.all().isEmpty()) return;
 		Camera camera = context.camera();
 		Vec3 eye = camera.getPosition();
 		Font font = minecraft.font;
@@ -67,7 +67,7 @@ final class WaypointLabels {
 		RenderSystem.applyModelViewMatrix();
 		PoseStack pose = new PoseStack();
 		// Only while the compass strip is actually up (with a compass in hand, say): otherwise nothing would point to the far ones.
-		boolean alsoOnCompass = Settings.INSTANCE.waypointDisplay.onCompass() && minecraft.player != null && CompassHud.shown(minecraft.player);
+		boolean alsoOnCompass = minecraft.player != null && CompassHud.shown(minecraft.player);
 
 		for (Waypoints.Waypoint waypoint : Waypoints.INSTANCE.all()) {
 			if (waypoint.hidden) continue;

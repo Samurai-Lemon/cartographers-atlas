@@ -31,7 +31,8 @@ import java.util.List;
 
 /**
  * The full-screen map: the explored world as simplified textured blocks, seen through an orthographic
- * camera tilted 30° down and turned 45°, so a block's top is a 2:1 diamond.
+ * camera tilted 30° down and turned 45°, so a block's top is a 2:1 diamond (the default); or straight
+ * down with north up, as other map mods show it ({@link Settings#topDown}).
  *
  * <p>The camera looks at the player's block position from when the map opened; dragging pans in
  * screen space, scrolling zooms about the cursor. Hovering
@@ -41,7 +42,7 @@ import java.util.List;
  * line of stats.
  */
 public class WorldMapScreen extends Screen {
-	private static final float PITCH = (float) Math.toRadians(30);
+	private static final float PITCH = (float) Math.toRadians(30), TOP_DOWN_PITCH = (float) Math.toRadians(90);
 	/** Closest zoom, in GUI pixels per block; the farthest is {@link #minScale}, set by how far detail reaches. */
 	private static final float MAX_SCALE = 48f;
 	private static final int BACKGROUND = 0xFF15161C;
@@ -104,6 +105,8 @@ public class WorldMapScreen extends Screen {
 	private float panX, panY;
 	/** The view this frame was drawn with, for picking with the mouse. */
 	private Matrix4f lastView = new Matrix4f();
+	/** Whether the map was last drawn top-down, to notice the view being switched in the settings. */
+	private boolean drawnTopDown = Settings.INSTANCE.topDown;
 	@Nullable private Waypoints.Waypoint hoveredWaypoint;
 	/** The waypoint a left click started on, and where: released on it without dragging, it teleports there. */
 	@Nullable private Waypoints.Waypoint pressedWaypoint;
@@ -161,6 +164,19 @@ public class WorldMapScreen extends Screen {
 		rememberedLevel = minecraft.level;
 	}
 
+	/**
+	 * After the view was switched in the settings: keeps the ground that was in the middle of the
+	 * screen there, and the zoom within reach of detail, which differs between the views.
+	 */
+	private void followViewSetting() {
+		boolean topDown = Settings.INSTANCE.topDown;
+		if (topDown == drawnTopDown) return;
+		Vector3f ground = groundAtCenter(viewMatrix(drawnTopDown));
+		drawnTopDown = topDown;
+		if (ground != null) centerOn(ground.x + centerX, ground.y + centerY, ground.z + centerZ);
+		scale = Math.max(scale, Math.min(minScale(), MAX_SCALE));
+	}
+
 	private void openWaypoints() {
 		minecraft.setScreen(new WaypointListScreen(this));
 	}
@@ -181,10 +197,11 @@ public class WorldMapScreen extends Screen {
 		g.fill(0, 0, width, height, BACKGROUND);
 		// Everything is kept ready in the background; this just keeps it moving while the map is up.
 		MapCache.INSTANCE.work(MapCache.FRAME_BUDGET_NANOS, true);
+		followViewSetting();
 		lastView = viewMatrix();
 		followView(lastView);
 		g.flush();
-		drawTerrain(lastView);
+		drawCalls = drawTerrain(lastView, width, height, centerX, centerY, centerZ);
 	}
 
 	@Override
@@ -202,13 +219,11 @@ public class WorldMapScreen extends Screen {
 		if (hoveredPlayer != null) hit = null;
 		drawPlayer(g, view, tickDelta);
 
-		// The title, and on a cave layer its heights: in the same F3-style strip as the position.
+		// The title, and on a cave layer (the Nether) its heights: in the same F3-style strip as the position.
 		int layer = MapStore.INSTANCE.layer();
 		labelCentered(g, title, 10);
 		if (layer != CaveCapture.SURFACE) {
-			// Under a ceiling it's always a slice of the one big cave: just its heights.
-			String key = minecraft.level.dimensionType().hasCeiling() ? "cartographers_atlas.layer.slice" : "cartographers_atlas.layer.caves";
-			labelCentered(g, Component.translatable(key, layer * CaveCapture.LAYER_HEIGHT,
+			labelCentered(g, Component.translatable("cartographers_atlas.layer.slice", layer * CaveCapture.LAYER_HEIGHT,
 					layer * CaveCapture.LAYER_HEIGHT + CaveCapture.LAYER_HEIGHT - 1), 22);
 		}
 		// The player's position, bottom left (not with Reduced Debug Info, as F3 hides it then).
@@ -480,19 +495,30 @@ public class WorldMapScreen extends Screen {
 	 */
 	private void followView(Matrix4f view) {
 		if (minecraft.level == null) return;
-		Matrix4f inverse = new Matrix4f(view).invert();
-		Vector3f origin = inverse.transformPosition(new Vector3f(width / 2f, height / 2f, 0));
-		Vector3f dir = inverse.transformDirection(new Vector3f(0, 0, -1));
-		if (dir.y >= 0) return;
-		// Where the line through the middle of the screen meets the parchment's level.
-		float t = (MapStore.INSTANCE.paperY() - centerY - origin.y) / dir.y;
-		int x = Mth.floor(origin.x + dir.x * t) + centerX, z = Mth.floor(origin.z + dir.z * t) + centerZ;
+		Vector3f ground = groundAtCenter(view);
+		if (ground == null) return;
+		int x = Mth.floor(ground.x) + centerX, z = Mth.floor(ground.z) + centerZ;
 		MapCache.INSTANCE.follow(new ChunkPos(x >> 4, z >> 4), Mth.ceil(reach(scale) / 16) + DETAIL_MARGIN);
 	}
 
-	/** How far the screen reaches from its middle, in blocks, at a zoom: its half-diagonal, with the ground foreshortened to half height by the tilt. */
+	/** Where the line through the middle of the screen meets the parchment's level, relative to the center block. */
+	@Nullable
+	private Vector3f groundAtCenter(Matrix4f view) {
+		Matrix4f inverse = new Matrix4f(view).invert();
+		Vector3f origin = inverse.transformPosition(new Vector3f(width / 2f, height / 2f, 0));
+		Vector3f dir = inverse.transformDirection(new Vector3f(0, 0, -1));
+		if (dir.y >= 0) return null;
+		float t = (MapStore.INSTANCE.paperY() - centerY - origin.y) / dir.y;
+		return origin.add(dir.mul(t));
+	}
+
+	/**
+	 * How far the screen reaches from its middle, in blocks, at a zoom: its half-diagonal; in 3D with
+	 * the ground foreshortened to half height by the tilt.
+	 */
 	private float reach(float scale) {
-		return (float) Math.sqrt(width * width + 4f * height * height) / 2 / scale;
+		float h = Settings.INSTANCE.topDown ? height : 2f * height;
+		return (float) Math.sqrt(width * width + h * h) / 2 / scale;
 	}
 
 	/**
@@ -623,19 +649,30 @@ public class WorldMapScreen extends Screen {
 	}
 
 
-	/** World (relative to the center block) to GUI pixels, with depth growing toward the viewer. */
+	/**
+	 * World (relative to the center block) to GUI pixels, with depth growing toward the viewer: tilted
+	 * and turned so south-east faces the viewer, or straight down with north up.
+	 */
 	private Matrix4f viewMatrix() {
-		float yaw = (float) Math.toRadians(-45);
+		return viewMatrix(Settings.INSTANCE.topDown);
+	}
+
+	private Matrix4f viewMatrix(boolean topDown) {
 		return new Matrix4f()
 				.translate(width / 2f + panX, height / 2f + panY, 0)
 				.scale(scale, -scale, scale)
-				.rotateX(PITCH)
-				.rotateY(yaw);
+				.rotateX(topDown ? TOP_DOWN_PITCH : PITCH)
+				.rotateY(topDown ? 0 : (float) Math.toRadians(-45));
 	}
 
-	private void drawTerrain(Matrix4f view) {
+	/**
+	 * Draws the land, the parchment and its fog into the bound framebuffer, {@code width} by
+	 * {@code height} GUI pixels, through {@code view} (world relative to the center block to
+	 * pixels); also used for the {@link HeldMap map in hand}. Returns the draw calls made.
+	 */
+	static int drawTerrain(Matrix4f view, int width, int height, int centerX, int centerY, int centerZ) {
 		// Deep enough for the whole explored world and the parchment around it.
-		float depth = scale * 65536;
+		float depth = view.getScale(new Vector3f()).x * 65536;
 		Matrix4f projection = new Matrix4f().setOrtho(0, width, height, 0, -depth, depth);
 		ShaderInstance shader = GameRenderer.getPositionTexColorShader();
 
@@ -649,10 +686,10 @@ public class WorldMapScreen extends Screen {
 
 		Matrix4f model = new Matrix4f();
 		// One shader set-up for all the chunks; between them only the model-view matrix changes.
-		drawCalls = 0;
+		int drawCalls = 0;
 		Batch.begin(shader, projection);
 		for (ChunkMesh mesh : MapCache.INSTANCE.meshes()) {
-			if (mesh.opaque != null && chunkModel(view, mesh, model)) {
+			if (mesh.opaque != null && chunkModel(view, mesh, model, width, height, centerX, centerY, centerZ)) {
 				Batch.draw(shader, mesh.opaque, model);
 				drawCalls++;
 			}
@@ -672,7 +709,7 @@ public class WorldMapScreen extends Screen {
 		RenderSystem.depthMask(false);
 		Batch.begin(shader, projection);
 		for (ChunkMesh mesh : MapCache.INSTANCE.meshes()) {
-			if (mesh.translucent != null && chunkModel(view, mesh, model)) {
+			if (mesh.translucent != null && chunkModel(view, mesh, model, width, height, centerX, centerY, centerZ)) {
 				Batch.draw(shader, mesh.translucent, model);
 				drawCalls++;
 			}
@@ -687,12 +724,13 @@ public class WorldMapScreen extends Screen {
 		RenderSystem.enableCull();
 		// Let the GUI draw over the terrain regardless of the depths written above.
 		RenderSystem.clear(GL11.GL_DEPTH_BUFFER_BIT, Minecraft.ON_OSX);
+		return drawCalls;
 	}
 
 	/**
 	 * Sets {@code model} to the mesh's model-view matrix; false if the chunk is entirely off screen.
 	 */
-	private boolean chunkModel(Matrix4f view, ChunkMesh mesh, Matrix4f model) {
+	private static boolean chunkModel(Matrix4f view, ChunkMesh mesh, Matrix4f model, int width, int height, int centerX, int centerY, int centerZ) {
 		// The chunk's box on screen, from its middle and half-sizes: the view is linear, so a few
 		// multiplications instead of projecting all eight corners.
 		float hx = 8, hy = (mesh.maxY - mesh.minY) / 2f, hz = 8;
